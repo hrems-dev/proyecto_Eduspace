@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """
-Prepara TODO lo que pide la evaluación Variante 4 (<tunombre>-notificacion-ms) dentro de eduspacePRACTICA.
+Prepara TODO lo que pide la evaluación Variante 1 (<tunombre>-envio-ms) dentro del proyecto EduSpace.
 
 Uso (desde la raíz del proyecto):
-    python3 docs/examen/generar_examen.py            # pide tu nombre y ejecuta todo
-    python3 docs/examen/generar_examen.py --tunombre angelsullon --si
-    python3 docs/examen/generar_examen.py --manual   # regenera docs/examen/guia-examen-v4.html
+    python docs/examen/generar_examen_v1.py            # pide tu nombre y ejecuta todo
+    python docs/examen/generar_examen_v1.py --tunombre angelsullon --si
+    python docs/examen/generar_examen_v1.py --manual   # regenera docs/examen/guia-examen-v1.html
 
 Qué hace, en orden:
   1. Verifica que estás en el proyecto correcto.
-  2. Crea services/<tunombre>-notificacion-ms con Spring Initializr (Boot 4.1.1, Java 21).
-  3. Agrega compose-dev.yml (base PostgreSQL propia, puerto 15437).
-  4. Agrega la migración V1__crear_notificaciones.sql.
+  2. Crea services/<tunombre>-envio-ms con Spring Initializr (Boot 4.1.1, Java 21).
+  3. Agrega compose-dev.yml (base PostgreSQL propia, puerto 15436).
+  4. Agrega la migración V1__crear_envios.sql (la del enunciado, sin cambios).
   5. Agrega application.yml (local) y el código Java: entidad, repositorio, DTO,
      evento, productor, servicio, controlador (POST 202 / GET) y consumidor (saga).
-  6. Agrega <tunombre>-notificacion-ms-dev.yml al Config Server.
-  7. Agrega la ruta del Gateway y el permitAll del GET en SecurityConfig.
+  6. Agrega <tunombre>-envio-ms-dev.yml al Config Server.
+  7. Agrega la ruta del Gateway y el permitAll de /api/v1/envios/** en SecurityConfig.
   8. Compila el servicio (salvo --sin-compilar).
-  9. Muestra un resumen de lo que hizo y los comandos de la guía que siguen.
+  9. Muestra un resumen de lo que hizo y los comandos que siguen.
 
 No borra nada existente: si el servicio ya existe, se detiene.
 """
@@ -27,7 +27,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import unicodedata
 import urllib.parse
@@ -37,61 +36,41 @@ import zipfile
 # ============================================================================
 # DATOS QUE PUEDES CAMBIAR (todo lo demás sale de aquí)
 # ============================================================================
-# TU_NOMBRE: tu nombre sin tildes ni espacios, en minúsculas. Ej: "angelsullon".
-#            Déjalo vacío ("") y el script te lo pregunta al ejecutarse.
-TU_NOMBRE = ""
-# PUERTO del servicio (referencia de la evaluación).
-PUERTO_SERVICIO = 8088
-# BASE: nombre de la base de datos y su usuario/clave (referencia de la evaluación).
-BASE_NOMBRE = "pagatu_notificacion_db"
-BASE_USUARIO = "pagatu"
-BASE_CLAVE = "pagatu"
-# Puerto del host para PostgreSQL de este servicio (debe estar libre).
-BASE_PUERTO_HOST = 15437
-# Topic de Kafka y dirección de Kafka en tu máquina.
-TOPIC_EVENTOS = "notificacion-eventos"
-KAFKA_DIRECCION = "localhost:19092"
-# Servidores de la infraestructura del grupo (no cambies si usas los puertos por defecto).
-CONFIG_SERVER_URL = "http://localhost:18888"
-EUREKA_URL = "http://localhost:18761/eureka/"
-# Versión de Spring Boot y de Java: las del grupo.
-VERSION_BOOT = "4.1.1"
-VERSION_JAVA = "21"
-# Grupo y prefijo de paquetes Java.
-GRUPO_MAVEN = "pe.edu.upeu"
-# Dependencias de Spring Initializr (las de los demás servicios + Kafka).
-DEPENDENCIAS_INIT = [
+TU_NOMBRE = "hermes"                      # vacío: el script lo pregunta
+# El enunciado dice 8087 (referencial); en EduSpace 8087 esta libre.
+PUERTO = 8087
+BD = "eduspace_envio_db"
+BD_USUARIO = "eduspace"
+BD_CLAVE = "123"
+BD_PUERTO_HOST = 15436              # libre: las bases del grupo usan 15440-15449
+TOPIC = "envio-eventos"
+KAFKA_HOST = "localhost:19092"
+CONFIG_SERVER = "http://localhost:18888"
+EUREKA = "http://localhost:18761/eureka/"
+BOOT = "4.1.1"
+JAVA = "21"
+GRUPO = "pe.edu.upeu"
+DEPENDENCIAS = [
     "web", "data-jpa", "postgresql", "flyway", "validation", "kafka",
     "actuator", "prometheus", "cloud-config-client", "cloud-eureka",
 ]
+# Contenedores: el docente revisa con "docker ps". Cambia a "podman" si usas Podman.
+MOTOR = "docker"
 # ============================================================================
 
-SERVICIO_BASE = "notificacion-ms"
-PUERTO = PUERTO_SERVICIO
-BD = BASE_NOMBRE
-BD_USUARIO = BASE_USUARIO
-BD_CLAVE = BASE_CLAVE
-BD_PUERTO_HOST = BASE_PUERTO_HOST
-TOPIC = TOPIC_EVENTOS
-KAFKA_HOST = KAFKA_DIRECCION
-CONFIG_SERVER = CONFIG_SERVER_URL
-EUREKA = EUREKA_URL
-BOOT = VERSION_BOOT
-JAVA = VERSION_JAVA
-GRUPO = GRUPO_MAVEN
-DEPENDENCIAS = DEPENDENCIAS_INIT
+SERVICIO_BASE = "envio-ms"
+RUTA = "/api/v1/envios"
 
 # ----------------------------------------------------------------------------
-# Plantillas. Marcadores: {{TN}} nombre, {{SERV}} carpeta del servicio,
-# {{PAQ}} paquete Java, {{APP}} clase principal, {{BD}} base de datos.
+# Plantillas. Marcadores: {{TN}} nombre, {{SERV}} carpeta/nombre del servicio, {{PAQ}} paquete Java.
 # ----------------------------------------------------------------------------
 
-COMPOSE = """name: {{TN}}-notificacion-dev
+COMPOSE = """name: {{TN}}-envio-dev
 
 services:
-  {{TN}}-postgres-notificacion-dev:
+  {{TN}}-postgres-envio-dev:
     image: postgres:16-alpine
-    container_name: {{TN}}-postgres-notificacion-dev
+    container_name: {{TN}}-postgres-envio-dev
     environment:
       POSTGRES_DB: {{BD}}
       POSTGRES_USER: {{BD_USUARIO}}
@@ -100,7 +79,7 @@ services:
     ports:
       - "{{BD_PUERTO_HOST}}:5432"
     volumes:
-      - notificacion-db-data:/var/lib/postgresql/data
+      - envio-db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U {{BD_USUARIO}} -d {{BD}}"]
       interval: 5s
@@ -108,18 +87,17 @@ services:
       retries: 10
 
 volumes:
-  notificacion-db-data:
+  envio-db-data:
 """
 
-MIGRACION = """CREATE TABLE notificaciones (
+MIGRACION = """CREATE TABLE envios (
     id           BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     referencia   VARCHAR(40) NOT NULL,
-    destinatario VARCHAR(120) NOT NULL,
-    canal        VARCHAR(20) NOT NULL,
-    mensaje      VARCHAR(255) NOT NULL,
+    destino      VARCHAR(120) NOT NULL,
+    peso         NUMERIC(8,2) NOT NULL,
     estado       VARCHAR(20) NOT NULL,
     creado_en    TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uk_notificaciones_referencia UNIQUE (referencia)
+    CONSTRAINT uk_envios_referencia UNIQUE (referencia)
 );
 """
 
@@ -159,7 +137,7 @@ spring:
       value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
       properties:
         spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
-        spring.json.value.default.type: {{PAQ}}.event.NotificacionEvento
+        spring.json.value.default.type: {{PAQ}}.event.EnvioEvento
         spring.json.trusted.packages: {{PAQ}}.event
         spring.json.use.type.headers: false
 
@@ -186,11 +164,12 @@ management:
 JAVA_ENTIDAD = """package {{PAQ}}.entity;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "notificaciones")
-public class Notificacion {
+@Table(name = "envios")
+public class Envio {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -200,13 +179,10 @@ public class Notificacion {
     private String referencia;
 
     @Column(nullable = false, length = 120)
-    private String destinatario;
+    private String destino;
 
-    @Column(nullable = false, length = 20)
-    private String canal;
-
-    @Column(nullable = false, length = 255)
-    private String mensaje;
+    @Column(nullable = false, precision = 8, scale = 2)
+    private BigDecimal peso;
 
     @Column(nullable = false, length = 20)
     private String estado;
@@ -214,21 +190,19 @@ public class Notificacion {
     @Column(name = "creado_en", nullable = false, insertable = false, updatable = false)
     private LocalDateTime creadoEn;
 
-    public Notificacion() {}
+    public Envio() {}
 
-    public Notificacion(String referencia, String destinatario, String canal, String mensaje, String estado) {
+    public Envio(String referencia, String destino, BigDecimal peso, String estado) {
         this.referencia = referencia;
-        this.destinatario = destinatario;
-        this.canal = canal;
-        this.mensaje = mensaje;
+        this.destino = destino;
+        this.peso = peso;
         this.estado = estado;
     }
 
     public Long getId() { return id; }
     public String getReferencia() { return referencia; }
-    public String getDestinatario() { return destinatario; }
-    public String getCanal() { return canal; }
-    public String getMensaje() { return mensaje; }
+    public String getDestino() { return destino; }
+    public BigDecimal getPeso() { return peso; }
     public String getEstado() { return estado; }
     public LocalDateTime getCreadoEn() { return creadoEn; }
 
@@ -238,12 +212,12 @@ public class Notificacion {
 
 JAVA_REPOSITORIO = """package {{PAQ}}.repository;
 
-import {{PAQ}}.entity.Notificacion;
+import {{PAQ}}.entity.Envio;
 import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.Optional;
 
-public interface NotificacionRepository extends JpaRepository<Notificacion, Long> {
-    Optional<Notificacion> findByReferencia(String referencia);
+public interface EnvioRepository extends JpaRepository<Envio, Long> {
+    Optional<Envio> findByReferencia(String referencia);
     boolean existsByReferencia(String referencia);
 }
 """
@@ -251,27 +225,30 @@ public interface NotificacionRepository extends JpaRepository<Notificacion, Long
 JAVA_DTO = """package {{PAQ}}.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import java.math.BigDecimal;
 
-public record NotificacionRequest(
+public record EnvioRequest(
         @NotBlank String referencia,
-        @NotBlank String destinatario,
-        @NotBlank String canal,
-        @NotBlank String mensaje) {
+        @NotBlank String destino,
+        @NotNull @Positive BigDecimal peso) {
 }
 """
 
 JAVA_EVENTO = """package {{PAQ}}.event;
 
-public record NotificacionEvento(
+import java.math.BigDecimal;
+
+public record EnvioEvento(
         String tipo,
         String referencia,
-        String destinatario,
-        String canal,
-        String mensaje) {
+        String destino,
+        BigDecimal peso) {
 
-    public static final String SOLICITADA = "notificacion.solicitada";
-    public static final String ENVIADA    = "notificacion.enviada";
-    public static final String FALLIDA    = "notificacion.fallida";
+    public static final String SOLICITADO = "envio.solicitado";
+    public static final String DESPACHADO = "envio.despachado";
+    public static final String FALLIDO    = "envio.fallido";
 }
 """
 
@@ -280,22 +257,22 @@ JAVA_PRODUCTOR = """package {{PAQ}}.messaging;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
-import {{PAQ}}.event.NotificacionEvento;
+import {{PAQ}}.event.EnvioEvento;
 
 @Component
-public class NotificacionProductor {
+public class EnvioProductor {
 
-    private final KafkaTemplate<String, NotificacionEvento> kafka;
+    private final KafkaTemplate<String, EnvioEvento> kafka;
     private final String topic;
 
-    public NotificacionProductor(KafkaTemplate<String, NotificacionEvento> kafka,
-                                 @Value("${app.kafka.topic.eventos}") String topic) {
+    public EnvioProductor(KafkaTemplate<String, EnvioEvento> kafka,
+                          @Value("${app.kafka.topic.eventos}") String topic) {
         this.kafka = kafka;
         this.topic = topic;
     }
 
-    public void publicar(NotificacionEvento evento) {
-        // La llave es la referencia: todos los eventos de una notificación caen en la misma partición.
+    public void publicar(EnvioEvento evento) {
+        // La llave es la referencia: todos los eventos de un envio caen en la misma particion (mismo orden).
         kafka.send(topic, evento.referencia(), evento).join();
     }
 }
@@ -304,27 +281,26 @@ public class NotificacionProductor {
 JAVA_SERVICIO = """package {{PAQ}}.service;
 
 import org.springframework.stereotype.Service;
-import {{PAQ}}.dto.NotificacionRequest;
-import {{PAQ}}.event.NotificacionEvento;
-import {{PAQ}}.messaging.NotificacionProductor;
+import {{PAQ}}.dto.EnvioRequest;
+import {{PAQ}}.event.EnvioEvento;
+import {{PAQ}}.messaging.EnvioProductor;
 
 @Service
-public class NotificacionService {
+public class EnvioService {
 
-    private final NotificacionProductor productor;
+    private final EnvioProductor productor;
 
-    public NotificacionService(NotificacionProductor productor) {
+    public EnvioService(EnvioProductor productor) {
         this.productor = productor;
     }
 
-    // El POST no guarda nada: solo publica la solicitud en Kafka.
-    public void solicitar(NotificacionRequest req) {
-        productor.publicar(new NotificacionEvento(
-                NotificacionEvento.SOLICITADA,
+    // El POST no guarda nada: solo publica envio.solicitado en Kafka.
+    public void solicitar(EnvioRequest req) {
+        productor.publicar(new EnvioEvento(
+                EnvioEvento.SOLICITADO,
                 req.referencia(),
-                req.destinatario(),
-                req.canal(),
-                req.mensaje()));
+                req.destino(),
+                req.peso()));
     }
 }
 """
@@ -335,32 +311,32 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import {{PAQ}}.dto.NotificacionRequest;
-import {{PAQ}}.entity.Notificacion;
-import {{PAQ}}.repository.NotificacionRepository;
-import {{PAQ}}.service.NotificacionService;
+import {{PAQ}}.dto.EnvioRequest;
+import {{PAQ}}.entity.Envio;
+import {{PAQ}}.repository.EnvioRepository;
+import {{PAQ}}.service.EnvioService;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/v1/notificaciones")
-public class NotificacionController {
+@RequestMapping("/api/v1/envios")
+public class EnvioController {
 
-    private final NotificacionService service;
-    private final NotificacionRepository repo;
+    private final EnvioService service;
+    private final EnvioRepository repo;
 
-    public NotificacionController(NotificacionService service, NotificacionRepository repo) {
+    public EnvioController(EnvioService service, EnvioRepository repo) {
         this.service = service;
         this.repo = repo;
     }
 
     @PostMapping
-    public ResponseEntity<Void> crear(@Valid @RequestBody NotificacionRequest req) {
+    public ResponseEntity<Void> crear(@Valid @RequestBody EnvioRequest req) {
         service.solicitar(req);
         return ResponseEntity.status(HttpStatus.ACCEPTED).build();
     }
 
     @GetMapping
-    public List<Notificacion> listar() {
+    public List<Envio> listar() {
         return repo.findAll();
     }
 }
@@ -374,30 +350,30 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-import {{PAQ}}.entity.Notificacion;
-import {{PAQ}}.event.NotificacionEvento;
-import {{PAQ}}.repository.NotificacionRepository;
+import {{PAQ}}.entity.Envio;
+import {{PAQ}}.event.EnvioEvento;
+import {{PAQ}}.repository.EnvioRepository;
 
 @Component
-public class NotificacionConsumidor {
+public class EnvioConsumidor {
 
-    private static final Logger log = LoggerFactory.getLogger(NotificacionConsumidor.class);
-    private static final String DISPARADOR_FALLO = "INVALIDO";
+    private static final Logger log = LoggerFactory.getLogger(EnvioConsumidor.class);
+    private static final String DISPARADOR_FALLO = "SIN_COBERTURA";
 
-    private final NotificacionRepository repo;
-    private final NotificacionProductor productor;
+    private final EnvioRepository repo;
+    private final EnvioProductor productor;
 
-    public NotificacionConsumidor(NotificacionRepository repo, NotificacionProductor productor) {
+    public EnvioConsumidor(EnvioRepository repo, EnvioProductor productor) {
         this.repo = repo;
         this.productor = productor;
     }
 
     @KafkaListener(topics = "${app.kafka.topic.eventos}", groupId = "{{SERV}}")
     @Transactional
-    public void on(NotificacionEvento evento) {
+    public void on(EnvioEvento evento) {
 
-        // 1. Ignorar los eventos de salida. Solo se procesa notificacion.solicitada.
-        if (!NotificacionEvento.SOLICITADA.equals(evento.tipo())) {
+        // 1. Ignorar los eventos de salida. Solo se procesa envio.solicitado.
+        if (!EnvioEvento.SOLICITADO.equals(evento.tipo())) {
             return;
         }
 
@@ -409,31 +385,29 @@ public class NotificacionConsumidor {
 
         // 3. Registrar en PENDIENTE. saveAndFlush fuerza el INSERT ahora.
         try {
-            repo.saveAndFlush(new Notificacion(
-                    evento.referencia(), evento.destinatario(),
-                    evento.canal(), evento.mensaje(), "PENDIENTE"));
+            repo.saveAndFlush(new Envio(
+                    evento.referencia(), evento.destino(), evento.peso(), "PENDIENTE"));
         } catch (DataIntegrityViolationException e) {
             log.info("Referencia {} duplicada por concurrencia, se omite", evento.referencia());
             return;
         }
 
-        // 4. Decidir el resultado (destinatario exactamente INVALIDO = compensación).
-        boolean falla = DISPARADOR_FALLO.equals(evento.destinatario());
-        String estadoFinal = falla ? "CANCELADA" : "ENVIADA";
-        String tipoSalida = falla ? NotificacionEvento.FALLIDA : NotificacionEvento.ENVIADA;
+        // 4. Decidir el resultado (destino exactamente SIN_COBERTURA = compensación).
+        boolean falla = DISPARADOR_FALLO.equals(evento.destino());
+        String estadoFinal = falla ? "CANCELADO" : "DESPACHADO";
+        String tipoSalida = falla ? EnvioEvento.FALLIDO : EnvioEvento.DESPACHADO;
 
         // 5. Llevar la fila al estado final.
-        Notificacion n = repo.findByReferencia(evento.referencia()).orElseThrow();
-        n.setEstado(estadoFinal);
-        repo.save(n);
+        Envio e = repo.findByReferencia(evento.referencia()).orElseThrow();
+        e.setEstado(estadoFinal);
+        repo.save(e);
 
         // 6. Publicar el evento de salida.
-        productor.publicar(new NotificacionEvento(
+        productor.publicar(new EnvioEvento(
                 tipoSalida,
                 evento.referencia(),
-                evento.destinatario(),
-                evento.canal(),
-                evento.mensaje()));
+                evento.destino(),
+                evento.peso()));
 
         log.info("Referencia {} queda en {}", evento.referencia(), estadoFinal);
     }
@@ -443,11 +417,51 @@ public class NotificacionConsumidor {
 GATEWAY_RUTA = """            - id: {{SERV}}-route
               uri: lb://{{SERV}}
               predicates:
-                - Path=/api/v1/notificaciones/**
+                - Path=/api/v1/envios/**
 """
 
-GATEWAY_PERMIT = ('                auth.requestMatchers(HttpMethod.GET, "/api/v1/notificaciones").permitAll();'
-                  '   // examen V4: GET de {{SERV}} sin token\n')
+GATEWAY_PERMIT = ('                auth.requestMatchers("/api/v1/envios", "/api/v1/envios/**").permitAll();'
+                  '   // examen V1: {{SERV}} sin token\n')
+
+# Arreglo de Grafana: el target de salud (job eduspace-health) y el logback que envia los logs a Loki.
+PROM_SALUD = """      - targets: ["http://host.docker.internal:{{PUERTO}}/actuator/health"]
+        labels: { application: "{{TN_MAYUS}}-ENVIO-MS" }
+"""
+
+LOGBACK = """<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <property name="LOG_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{traceId:-}] %-5level %logger{36} - %msg%n"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>logs/{{SERV}}.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+            <fileNamePattern>logs/{{SERV}}-%d{yyyy-MM-dd}.log</fileNamePattern>
+            <maxHistory>7</maxHistory>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="FILE"/>
+    </root>
+
+    <logger name="{{PAQ}}" level="DEBUG"/>
+</configuration>
+"""
 
 # ----------------------------------------------------------------------------
 # Utilidades
@@ -465,18 +479,28 @@ def limpiar_nombre(texto):
     return re.sub(r"[^a-z0-9]", "", sin_tildes.lower())
 
 
+PROM = "obs/prometheus/prometheus-dev.yml"
+MARCA_PROM = r"18080/actuator/health"
+
+
+def agregar_salud_prometheus(raiz, valores, modificados):
+    """Agrega el target de salud del servicio al job eduspace-health (el panel de estado de Grafana)."""
+    ruta = os.path.join(raiz, PROM)
+    return insertar_antes(ruta, MARCA_PROM, sustituir(PROM_SALUD, valores), modificados,
+                          "prometheus-dev.yml (salud " + valores["SERV"] + ")")
+
+
 def valores_para(tn):
-    serv = f"{tn}-{SERVICIO_BASE}"
-    paq = f"{GRUPO}.{tn}.notificacion"
     return {
-        "TN": tn, "SERV": serv, "PAQ": paq, "APP": "", "BD": BD, "PUERTO": str(PUERTO),
-        "BD_PUERTO_HOST": str(BD_PUERTO_HOST), "BD_USUARIO": BD_USUARIO, "BD_CLAVE": BD_CLAVE,
-        "KAFKA_HOST": KAFKA_HOST, "TOPIC": TOPIC, "CONFIG_SERVER": CONFIG_SERVER, "EUREKA": EUREKA,
+        "TN": tn, "TN_MAYUS": tn.upper(), "SERV": f"{tn}-{SERVICIO_BASE}", "PAQ": f"{GRUPO}.{tn}.envio", "BD": BD,
+        "PUERTO": str(PUERTO), "BD_PUERTO_HOST": str(BD_PUERTO_HOST), "BD_USUARIO": BD_USUARIO,
+        "BD_CLAVE": BD_CLAVE, "KAFKA_HOST": KAFKA_HOST, "TOPIC": TOPIC, "CONFIG_SERVER": CONFIG_SERVER,
+        "EUREKA": EUREKA,
     }
 
 
-def escribir(ruta, contenido, creados, nuevo=True):
-    if os.path.exists(ruta) and nuevo:
+def escribir(ruta, contenido, creados):
+    if os.path.exists(ruta):
         raise SystemExit(f"Ya existe, no lo sobrescribo: {ruta}")
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     with open(ruta, "w", encoding="utf-8", newline="\n") as f:
@@ -496,12 +520,12 @@ def insertar_antes(ruta, marca_regex, bloque, modificados, nombre):
             lineas[i:i] = bloque.rstrip("\n").split("\n")
             with open(ruta, "w", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join(lineas))
-            modificados.append(f"{nombre} (agregado antes de la regla: {linea.strip()[:60]})")
+            modificados.append(f"{nombre} (agregado antes de: {linea.strip()[:60]})")
             return True
     raise SystemExit(f"No encontré dónde insertar en {nombre}. Revísalo a mano.")
 
 
-def descargar_initializr(tn, serv, paq, destino_zip):
+def descargar_initializr(serv, paq, destino_zip):
     params = {
         "type": "maven-project", "language": "java", "packaging": "jar", "javaVersion": JAVA,
         "bootVersion": BOOT, "groupId": GRUPO, "artifactId": serv, "name": serv,
@@ -512,16 +536,9 @@ def descargar_initializr(tn, serv, paq, destino_zip):
         shutil.copyfileobj(r, f)
 
 
-def descomprimir(zip_path, destino):
-    with zipfile.ZipFile(zip_path) as z:
-        z.extractall(destino)
-
-
 def compilar(carpeta):
-    # En Windows el wrapper es mvnw.cmd; en Linux/macOS, mvnw.
     if os.name == "nt":
-        wrapper = os.path.join(carpeta, "mvnw.cmd")
-        comando = [wrapper, "-q", "-DskipTests", "compile"]
+        comando = [os.path.join(carpeta, "mvnw.cmd"), "-q", "-DskipTests", "compile"]
     else:
         wrapper = os.path.join(carpeta, "mvnw")
         os.chmod(wrapper, 0o755)
@@ -534,130 +551,117 @@ def compilar(carpeta):
 # Proceso principal
 # ----------------------------------------------------------------------------
 
+GW_YML = "infra/eduspace-config/config-repo/eduspace-gateway-dev.yml"
+SECURITY = "infra/eduspace-gateway/src/main/java/pe/edu/upeu/eduspace/gateway/config/SecurityConfig.java"
+MARCA_RUTA = r"^\s*- id: auth-route"
+MARCA_PERMIT = r"auth\.anyRequest\(\)\.authenticated\(\)"
+
+
 def verificar_raiz(raiz):
-    requeridos = [
-        "services", "infra/eduspace-config/config-repo/eduspace-gateway-dev.yml",
-        "infra/eduspace-gateway/src/main/java/pe/edu/upeu/eduspace/gateway/config/SecurityConfig.java",
-    ]
-    for r in requeridos:
+    for r in ("services", GW_YML, SECURITY):
         if not os.path.exists(os.path.join(raiz, r)):
-            raise SystemExit(f"No es la raíz de eduspacePRACTICA (falta {r}). Ejecuta el script desde la raíz del proyecto.")
+            raise SystemExit(f"No es la raíz del proyecto (falta {r}). Ejecuta el script desde la raíz del proyecto.")
 
 
 def revisar_antes_de_empezar(raiz, serv):
     """Todo lo que puede impedir el proceso se revisa ANTES de crear archivos."""
-    carpeta = os.path.join(raiz, "services", serv)
-    if os.path.exists(carpeta):
+    if os.path.exists(os.path.join(raiz, "services", serv)):
         raise SystemExit(f"Ya existe services/{serv}. No lo toco. Si quieres empezar de nuevo, bórralo tú.")
     config = os.path.join(raiz, "infra/eduspace-config/config-repo", f"{serv}-dev.yml")
     if os.path.exists(config):
         raise SystemExit(f"Ya existe {config}. No lo sobrescribo.")
-    gw = os.path.join(raiz, "infra/eduspace-config/config-repo/eduspace-gateway-dev.yml")
-    if not re.search(r"^\s*- id: notificaciones-route", open(gw, encoding="utf-8").read(), re.M):
-        raise SystemExit("No encuentro 'notificaciones-route' en eduspace-gateway-dev.yml. Revísalo antes.")
-    sec = os.path.join(raiz, "infra/eduspace-gateway/src/main/java/pe/edu/upeu/eduspace/gateway/config/SecurityConfig.java")
-    if not re.search(r"auth\.anyRequest\(\)\.authenticated\(\)", open(sec, encoding="utf-8").read()):
+    if not re.search(MARCA_RUTA, open(os.path.join(raiz, GW_YML), encoding="utf-8").read(), re.M):
+        raise SystemExit("No encuentro 'auth-route' en eduspace-gateway-dev.yml. Revísalo antes.")
+    if not re.search(MARCA_PERMIT, open(os.path.join(raiz, SECURITY), encoding="utf-8").read()):
         raise SystemExit("No encuentro 'auth.anyRequest().authenticated()' en SecurityConfig. Revísalo antes.")
 
 
 def revisar_marcadores(creados):
-    """Ningún archivo generado puede quedar con un {{MARCADOR}} sin reemplazar."""
     for ruta in creados:
-        if not os.path.isfile(ruta):
-            continue
-        with open(ruta, encoding="utf-8", errors="ignore") as f:
-            if "{{" in f.read():
-                raise SystemExit(f"Quedó un marcador sin reemplazar en {ruta}")
+        if os.path.isfile(ruta):
+            with open(ruta, encoding="utf-8", errors="ignore") as f:
+                if "{{" in f.read():
+                    raise SystemExit(f"Quedó un marcador sin reemplazar en {ruta}")
 
 
 def generar(raiz, tn, compilar_servicio, creados, modificados, pasos):
     valores = valores_para(tn)
-    serv = valores["SERV"]
-    paq = valores["PAQ"]
+    serv, paq = valores["SERV"], valores["PAQ"]
     carpeta = os.path.join(raiz, "services", serv)
     revisar_antes_de_empezar(raiz, serv)
 
-    # 2. Spring Initializr
     with tempfile.TemporaryDirectory(prefix="examen-init-") as tmp:
         zip_path = os.path.join(tmp, "proyecto.zip")
         try:
-            descargar_initializr(tn, serv, paq, zip_path)
+            descargar_initializr(serv, paq, zip_path)
         except Exception as e:
             raise SystemExit(f"No pude descargar de Spring Initializr (¿hay internet?): {e}")
         os.makedirs(carpeta)
-        descomprimir(zip_path, carpeta)
+        with zipfile.ZipFile(zip_path) as z:
+            z.extractall(carpeta)
     pasos.append(f"Spring Initializr: services/{serv} (Boot {BOOT}, Java {JAVA}, sin seguridad).")
 
-    # Quitar el application.properties generado: la configuración va en application.yml.
     props = os.path.join(carpeta, "src/main/resources/application.properties")
     if os.path.exists(props):
         os.remove(props)
 
-    # 3. Base de datos propia
     escribir(os.path.join(carpeta, "compose-dev.yml"), sustituir(COMPOSE, valores), creados)
-    pasos.append("compose-dev.yml: PostgreSQL propio en el puerto 15437.")
+    pasos.append(f"compose-dev.yml: PostgreSQL propio ({tn}-postgres-envio-dev) en el puerto {BD_PUERTO_HOST}.")
 
-    # 4. Migración
-    escribir(os.path.join(carpeta, "src/main/resources/db/migration/V1__crear_notificaciones.sql"),
-             MIGRACION, creados)
-    pasos.append("Migración V1__crear_notificaciones.sql (tabla notificaciones, UNIQUE en referencia).")
+    escribir(os.path.join(carpeta, "src/main/resources/db/migration/V1__crear_envios.sql"), MIGRACION, creados)
+    pasos.append("Migración V1__crear_envios.sql (tabla envios, UNIQUE en referencia).")
 
-    # 5. Configuración local y código Java
     escribir(os.path.join(carpeta, "src/main/resources/application.yml"), sustituir(APP_LOCAL, valores), creados)
     base_java = os.path.join(carpeta, "src/main/java", *paq.split("."))
     codigo = {
-        "entity/Notificacion.java": JAVA_ENTIDAD,
-        "repository/NotificacionRepository.java": JAVA_REPOSITORIO,
-        "dto/NotificacionRequest.java": JAVA_DTO,
-        "event/NotificacionEvento.java": JAVA_EVENTO,
-        "messaging/NotificacionProductor.java": JAVA_PRODUCTOR,
-        "service/NotificacionService.java": JAVA_SERVICIO,
-        "controller/NotificacionController.java": JAVA_CONTROLADOR,
-        "messaging/NotificacionConsumidor.java": JAVA_CONSUMIDOR,
+        "entity/Envio.java": JAVA_ENTIDAD,
+        "repository/EnvioRepository.java": JAVA_REPOSITORIO,
+        "dto/EnvioRequest.java": JAVA_DTO,
+        "event/EnvioEvento.java": JAVA_EVENTO,
+        "messaging/EnvioProductor.java": JAVA_PRODUCTOR,
+        "service/EnvioService.java": JAVA_SERVICIO,
+        "controller/EnvioController.java": JAVA_CONTROLADOR,
+        "messaging/EnvioConsumidor.java": JAVA_CONSUMIDOR,
     }
     for ruta, plantilla in codigo.items():
         escribir(os.path.join(base_java, ruta), sustituir(plantilla, valores), creados)
     pasos.append("Código Java: entidad, repositorio, DTO, evento, productor, servicio, controlador y consumidor (saga).")
 
-    # Quitar la prueba generada: arranca contexto completo y no es parte de la evaluación.
+    # La prueba generada por Initializr arranca el contexto completo (necesita base y Kafka): no es parte del examen.
     for raiz_prueba, _, archivos in os.walk(os.path.join(carpeta, "src/test")):
         for a in archivos:
             if a.endswith("ApplicationTests.java"):
                 os.remove(os.path.join(raiz_prueba, a))
 
-    # 6. Config Server
     ruta_config = os.path.join(raiz, "infra/eduspace-config/config-repo", f"{serv}-dev.yml")
     escribir(ruta_config, sustituir(CONFIG_CENTRAL, valores), creados)
-    creados[-1] = os.path.relpath(ruta_config, raiz)
     pasos.append(f"Config Server: infra/eduspace-config/config-repo/{serv}-dev.yml.")
 
-    # 7. Gateway: ruta y permitAll
-    gw = os.path.join(raiz, "infra/eduspace-config/config-repo/eduspace-gateway-dev.yml")
-    if insertar_antes(gw, r"^\s*- id: notificaciones-route", sustituir(GATEWAY_RUTA, valores), modificados,
+    if insertar_antes(os.path.join(raiz, GW_YML), MARCA_RUTA, sustituir(GATEWAY_RUTA, valores), modificados,
                       "eduspace-gateway-dev.yml (ruta del examen)"):
-        pasos.append("Gateway: ruta lb://" + serv + " con Path=/api/v1/notificaciones/**, antes de notificaciones-route.")
-    security = os.path.join(raiz, "infra/eduspace-gateway/src/main/java/pe/edu/upeu/eduspace/gateway/config/SecurityConfig.java")
-    if insertar_antes(security, r"auth\.anyRequest\(\)\.authenticated\(\)",
-                      sustituir(GATEWAY_PERMIT, valores), modificados, "SecurityConfig.java (permitAll del GET)"):
-        pasos.append("Gateway: permitAll para GET /api/v1/notificaciones en SecurityConfig.")
+        pasos.append(f"Gateway: ruta lb://{serv} con Path={RUTA}/**.")
+    if insertar_antes(os.path.join(raiz, SECURITY), MARCA_PERMIT, sustituir(GATEWAY_PERMIT, valores), modificados,
+                      "SecurityConfig.java (permitAll)"):
+        pasos.append(f"Gateway: permitAll para {RUTA}/** en SecurityConfig (antes de anyRequest().authenticated()).")
 
-    # Revisión final: sin marcadores sin reemplazar.
+    escribir(os.path.join(carpeta, "src/main/resources/logback-spring.xml"), sustituir(LOGBACK, valores), creados)
+    pasos.append("Logs: logback-spring.xml escribe logs/" + serv + ".log (Promtail lo envia a Loki).")
+    if agregar_salud_prometheus(raiz, valores, modificados):
+        pasos.append("Prometheus: target de salud " + serv + " en el job eduspace-health (panel de estado).")
+
     revisar_marcadores(creados)
     pasos.append("Revisión: ningún archivo generado tiene marcadores sin reemplazar.")
 
-    # 8. Compilar
     if compilar_servicio:
         codigo_salida, salida = compilar(carpeta)
-        if codigo_salida != 0:
-            pasos.append("COMPILACIÓN: falló. Revisa el error:\n" + salida)
-        else:
-            pasos.append("Compilación: OK (./mvnw -DskipTests compile).")
+        pasos.append("Compilación: OK (./mvnw -DskipTests compile)." if codigo_salida == 0
+                     else "COMPILACIÓN: falló. Revisa el error:\n" + salida)
     else:
         pasos.append("Compilación: omitida (--sin-compilar).")
     return serv
 
 
-def imprimir_resumen(serv, creados, modificados, pasos, raiz):
+def imprimir_resumen(serv, tn, creados, modificados, pasos, raiz):
     print("\n==================== RESUMEN ====================")
     print(f"Servicio: services/{serv}")
     print("\nQué hice:")
@@ -665,319 +669,424 @@ def imprimir_resumen(serv, creados, modificados, pasos, raiz):
         print("  -", p)
     print("\nArchivos nuevos:")
     for c in creados:
-        print("  +", os.path.relpath(c, raiz) if os.path.isabs(c) else c)
+        print("  +", os.path.relpath(c, raiz))
     if modificados:
         print("\nArchivos modificados:")
         for m in modificados:
             print("  ~", m)
-    print("\nSiguientes pasos (con la guía, en este orden):")
-    print("  1. Levanta la infraestructura con podman: kafka, obs, Config Server, Eureka y Gateway (ver la guía, pasos 1 y 2).")
-    print(f"  2. cd services/{serv} && podman compose -f compose-dev.yml up -d")
-    print(f"  3. Crea el topic: podman exec -it eduspace-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic {TOPIC} --partitions 1 --replication-factor 1")
-    print(f"  4. Arranca el servicio: cd services/{serv} && ./mvnw spring-boot:run")
-    print("  5. Pruebas: ver docs/examen/guia-examen-v4.html (sección 4).")
-    print("\nAVISO: la ruta /api/v1/notificaciones/** ya la usa notificaciones-ms del grupo.")
-    print("La ruta del examen quedó ANTES, así que el Gateway envía esas peticiones a tu servicio.")
-    print("Confírmalo con tu grupo y el docente antes de la prueba.")
+    print("\nSiguientes pasos (en este orden):")
+    print("  1. Infraestructura arriba: kafka, obs, Config Server, Eureka y Gateway.")
+    print("  2. REINICIA el Config Server y el Gateway (leen la ruta y el permitAll nuevos al arrancar).")
+    print(f"  3. cd services/{serv} && {MOTOR} compose -f compose-dev.yml up -d")
+    print(f"  4. Topic: {MOTOR} exec eduspace-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 "
+          f"--create --topic {TOPIC} --partitions 1 --replication-factor 1")
+    print(f"  5. cd services/{serv} && ./mvnw spring-boot:run")
+    print("  6. Pruebas: docs/examen/guia-examen-v1.html (sección 4).")
     print("=================================================")
 
 
 # ----------------------------------------------------------------------------
-# Manual HTML (docs/examen/guia-examen-v4.html), con el mismo código de las plantillas
+# Manual HTML (docs/examen/guia-examen-v1.html), con el mismo código de las plantillas
 # ----------------------------------------------------------------------------
 
 FOLDERS = [
-    ("infra/", "Infraestructura compartida del grupo: lo que arranca antes que cualquier servicio. Nadie la usa como código de negocio."),
     ("infra/eduspace-config/", "Config Server (puerto 18888). Sirve la configuración de cada servicio desde config-repo/."),
-    ("infra/eduspace-config/config-repo/", "Un archivo YAML por servicio y perfil (-dev / -prod). Aquí agregas <tunombre>-notificacion-ms-dev.yml."),
-    ("infra/eduspace-eureka/", "Eureka (puerto 18761): registro de servicios. Cada servicio se anuncia con su nombre y dirección."),
-    ("infra/eduspace-gateway/", "Gateway (puerto 18080): puerta de entrada. Enruta por Path y aplica seguridad (SecurityConfig)."),
-    ("infra/keycloak/", "Servidor de identidad del grupo. El examen NO lo usa: tu servicio no lleva seguridad."),
-    ("kafka/", "Kafka (19092) y Kafka UI (18085). Compose de desarrollo. Auto-creación de topics desactivada."),
-    ("obs/", "Observabilidad: Prometheus (19090), Grafana (13000), Loki/Promtail (logs) y blackbox (salud)."),
-    ("obs/prometheus/prometheus-dev.yml", "Prometheus descubre los servicios por Eureka (job eduspace-services, eureka_sd) y lee <servicio>/actuator/prometheus."),
-    ("obs/grafana/", "Grafana: datasources y dashboards provisionados. Datasource Prometheus con uid Prometheus."),
-    ("services/", "Un proyecto Spring Boot por servicio. Cada uno tiene su pom, su compose-dev.yml y su código."),
-    ("services/<tunombre>-notificacion-ms/", "Tu servicio del examen. Lo genera este script."),
-    ("services/<tunombre>-notificacion-ms/compose-dev.yml", "Base PostgreSQL propia del servicio (puerto 15437). Solo su base, la aplicación corre con Maven."),
-    ("services/<tunombre>-notificacion-ms/src/main/resources/db/migration/", "Migraciones Flyway. V1 crea la tabla notificaciones. Flyway las ejecuta una sola vez y en orden."),
-    ("sql/", "Scripts SQL de referencia del proyecto. No los necesita el examen."),
-    ("tools/", "Herramientas: pruebas de punta a punta (tools/e2e) y utilidades de presentación."),
-    ("docs/", "Documentación del proyecto. Aquí está esta guía (docs/examen/)."),
-    ("frontend/", "Cliente Angular del grupo. El examen NO lo usa."),
-    ("mobile/", "Aplicación móvil del grupo. El examen NO la usa."),
+    ("infra/eduspace-config/config-repo/", "Un YAML por servicio y perfil. Aquí va <tunombre>-envio-ms-dev.yml."),
+    ("infra/eduspace-eureka/", "Eureka (puerto 18761): registro de servicios."),
+    ("infra/eduspace-gateway/", "Gateway (puerto 18080): enruta por Path y aplica seguridad (SecurityConfig)."),
+    ("infra/keycloak/", "Identidad del grupo. El examen NO lo usa: tu servicio no lleva seguridad."),
+    ("kafka/", "Kafka (19092) y Kafka UI (18085). Auto-creación de topics desactivada."),
+    ("obs/", "Observabilidad: Prometheus (19090), Grafana (13000), Loki/Promtail y blackbox."),
+    ("obs/prometheus/prometheus-dev.yml", "Prometheus descubre los servicios por Eureka (job eduspace-services) y lee /actuator/prometheus."),
+    ("services/<tunombre>-envio-ms/", "Tu servicio del examen. Lo genera este script."),
+    ("services/<tunombre>-envio-ms/compose-dev.yml", "Base PostgreSQL propia (contenedor <tunombre>-postgres-envio-dev, puerto 15436)."),
+    ("services/<tunombre>-envio-ms/src/main/resources/db/migration/", "Migraciones Flyway. V1__crear_envios.sql crea la tabla envios."),
 ]
 
 CONCEPTS = [
-    ("Config Server", "Entrega la configuración de cada servicio desde un repositorio central. Tu servicio pide su -dev.yml al arrancar, por eso el archivo local solo tiene el nombre y la dirección del Config Server."),
-    ("Eureka", "Registro de servicios. Cada instancia se anuncia con nombre y dirección. El Gateway (lb://) y Prometheus encuentran tu servicio por su nombre."),
-    ("Gateway", "Puerta de entrada. Primero decide a qué servicio va la petición (Path) y después si pasa sin token (permitAll)."),
-    ("permitAll", "Regla de seguridad que deja pasar una ruta sin token. Va antes de anyRequest().authenticated()."),
-    ("Kafka y topic", "Bus de eventos. Un topic guarda los mensajes. La llave decide la partición: misma llave, mismo orden."),
-    ("Consumer group", "Grupo de consumidores que comparten un topic. El group-id es el nombre del servicio. Stable = el consumidor está activo."),
-    ("Saga", "Varios pasos locales que pueden fallar. Si uno falla, se compensa en vez de deshacer todo. Aquí la compensación deja la fila en CANCELADA."),
-    ("Compensación", "Un paso nuevo que corrige el resultado (no es un rollback). La fila sigue existiendo para ver qué pasó."),
-    ("Idempotencia", "Repetir un mensaje no crea otra fila: existsByReferencia y la restricción UNIQUE en la base."),
-    ("Flyway", "Ejecuta scripts SQL versionados (V1__...) una sola vez. ddl-auto: validate hace que Hibernate no cambie la tabla."),
-    ("Actuator y Prometheus", "/actuator/prometheus expone las métricas. Prometheus las recolecta y Grafana las muestra."),
-    ("up y el panel", "La métrica up vale 1 si el target responde y 0 si no. El panel Stat muestra ACTIVO o CAÍDO a partir de ella."),
-    ("Podman y Docker", "Ejecutan los contenedores de PostgreSQL, Kafka, Prometheus y Grafana. Compose describe cuáles y cómo."),
+    ("Config Server", "Entrega la configuración desde un repositorio central. El application.yml local solo tiene el nombre, el perfil dev y la dirección del Config Server."),
+    ("Eureka", "Registro de servicios. El Gateway (lb://) y Prometheus encuentran tu servicio por su nombre."),
+    ("Gateway", "Puerta de entrada. Decide a qué servicio va la petición (Path) y si pasa sin token (permitAll)."),
+    ("permitAll", "Deja pasar una ruta sin token. Va antes de anyRequest().authenticated()."),
+    ("Kafka y topic", "Bus de eventos. La llave decide la partición: misma llave, mismo orden."),
+    ("Consumer group", "El group-id es el nombre del servicio. Stable = el consumidor está activo y tiene particiones asignadas."),
+    ("Saga", "Pasos locales que pueden fallar. Si uno falla, se compensa en vez de deshacer todo."),
+    ("Compensación", "Un paso nuevo que corrige el resultado (no es rollback): la fila queda en CANCELADO y se publica envio.fallido."),
+    ("Idempotencia", "Repetir envio.solicitado no crea otra fila: existsByReferencia + UNIQUE en la base."),
+    ("Flyway", "Ejecuta scripts SQL versionados una sola vez. ddl-auto: validate hace que Hibernate no cambie la tabla."),
+    ("up y el panel", "up vale 1 si Prometheus lee el servicio y 0 si no. El panel Stat lo muestra como ACTIVO o CAÍDO."),
 ]
 
+CSS = """
+:root{--bg:#fafafa;--fg:#1d1d1d;--muted:#555;--code-bg:#eee;--pre-bg:#111;--pre-fg:#eee;--line:#ccc;--th:#f0f0f0;
+--nota:#eef5fb;--nota-b:#2a6fb0;--aviso:#fdf5e8;--aviso-b:#b06a00;--crit:#fdecea;--crit-b:#b3261e;--crit-h:#8c1d18;--ok:#eef7ef;--ok-b:#2e7d32}
+@media (prefers-color-scheme: dark){:root{--bg:#161616;--fg:#e6e6e6;--muted:#aaa;--code-bg:#2a2a2a;--pre-bg:#0b0b0b;--line:#3a3a3a;--th:#222;
+--nota:#13212e;--aviso:#2a2010;--crit:#2c1615;--crit-h:#f2b8b5;--ok:#132313}}
+body{font:16px/1.6 system-ui,Segoe UI,Roboto,sans-serif;margin:0 auto;padding:24px 16px;max-width:1100px;color:var(--fg);background:var(--bg)}
+h1{margin-top:0} h2{border-bottom:2px solid var(--fg);padding-bottom:4px;margin-top:40px}
+pre{background:var(--pre-bg);color:var(--pre-fg);padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;line-height:1.5}
+code{background:var(--code-bg);padding:1px 4px;border-radius:4px} pre code{background:none;padding:0}
+.tabla{overflow-x:auto} table{border-collapse:collapse;width:100%} th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:var(--th)} .nota{border-left:4px solid var(--nota-b);background:var(--nota);padding:10px 14px;margin:12px 0}
+.aviso{border-left:4px solid var(--aviso-b);background:var(--aviso);padding:10px 14px;margin:12px 0}
+.critico{border-left:5px solid var(--crit-b);background:var(--crit);padding:10px 14px;margin:14px 0}
+.critico h3{margin-top:0;color:var(--crit-h)} .ok{border-left:4px solid var(--ok-b);background:var(--ok);padding:8px 12px;margin:8px 0}
+"""
 
-def manual_html(valores_ejemplo):
-    v = valores_ejemplo
-    partes = []
-    partes.append("""<!doctype html>
+
+def manual_html(v):
+    M = MOTOR
+    e = html.escape
+    p = []
+    p.append(f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Guía del examen V4 · eduspacePRACTICA</title>
-<style>
-body{font:16px/1.6 system-ui,Segoe UI,Roboto,sans-serif;margin:0;padding:24px;max-width:1100px;color:#1d1d1d;background:#fafafa}
-h1{margin-top:0} h2{border-bottom:2px solid #1d1d1d;padding-bottom:4px;margin-top:40px}
-pre{background:#111;color:#eee;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;line-height:1.5}
-code{background:#eee;padding:1px 4px;border-radius:4px}
-table{border-collapse:collapse;width:100%} th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:top}
-th{background:#f0f0f0} .nota{border-left:4px solid #2a6fb0;background:#eef5fb;padding:10px 14px;margin:12px 0}
-.aviso{border-left:4px solid #b06a00;background:#fdf5e8;padding:10px 14px;margin:12px 0}
-.critico{border-left:5px solid #b3261e;background:#fdecea;padding:10px 14px;margin:14px 0}
-.critico h3{margin-top:0;color:#8c1d18}
-.ok{border-left:4px solid #2e7d32;background:#eef7ef;padding:8px 12px;margin:8px 0}
-</style></head><body>
-<h1>Guía del examen V4: &lt;tunombre&gt;-notificacion-ms</h1>
-<p>Esta guía acompaña a <code>docs/examen/generar_examen.py</code>, que genera todo lo que pide la evaluación. Aquí están el código completo, para qué sirve cada carpeta y cada archivo, y los conceptos.</p>
-<div class="nota"><b>Cómo se usa:</b> desde la raíz del proyecto ejecuta <code>python3 docs/examen/generar_examen.py</code>, escribe tu nombre (sin tildes ni espacios) y el script crea todo. Al final muestra lo que hizo.</div>
-<div class="aviso"><b>Antes de empezar:</b> la ruta <code>/api/v1/notificaciones/**</code> ya la usa <code>notificaciones-ms</code> del grupo. El script pone la ruta del examen antes, así que el Gateway envía esas peticiones a tu servicio. Confírmalo con tu grupo y el docente.</div>
+<title>Guía del examen V1 · envio-ms</title>
+<style>{CSS}</style></head><body>
+<h1>Guía del examen V1: &lt;tunombre&gt;-envio-ms</h1>
+<p>Esta guía acompaña a <code>docs/examen/generar_examen_v1.py</code>, que genera todo lo que pide la evaluación Variante 1. Aquí están el código completo, las pruebas, los puntos que se califican en vivo y cómo explicar cada parte.</p>
+<div class="nota"><b>Cómo se usa:</b> desde la raíz del proyecto ejecuta <code>python docs/examen/generar_examen_v1.py</code>, escribe tu nombre (sin tildes ni espacios) y el script crea todo. Al final muestra lo que hizo.</div>
+<div class="aviso"><b>Ajustes al proyecto EduSpace (los puertos del enunciado son referenciales):</b>
+<ul>
+<li><b>Puerto del servicio: {PUERTO}</b>, no 8090. En EduSpace el 8090 lo usa <code>auth-ms</code>.</li>
+<li>Base en el puerto <b>{BD_PUERTO_HOST}</b> (libre; las bases del grupo usan 15440–15449).</li>
+<li>La ruta <code>/api/v1/envios/**</code> no choca con ninguna ruta del grupo: no rompe nada del sistema.</li>
+<li>Comandos con <code>{M}</code> (el docente revisa con <code>{M} ps</code>). Con Podman, cambia <code>{M}</code> por <code>podman</code>.</li>
+</ul></div>
+
+<h2>0. Datos del examen</h2><div class="tabla"><table>
+<tr><th>Dato</th><th>Valor</th></tr>
+<tr><td>Nombre del microservicio</td><td><code>&lt;tunombre&gt;-envio-ms</code></td></tr>
+<tr><td>Puerto</td><td><code>{PUERTO}</code></td></tr>
+<tr><td>Base de datos</td><td><code>{BD}</code> (usuario <code>{BD_USUARIO}</code>, clave <code>{BD_CLAVE}</code>), puerto de host <code>{BD_PUERTO_HOST}</code></td></tr>
+<tr><td>Contenedor Postgres</td><td><code>&lt;tunombre&gt;-postgres-envio-dev</code></td></tr>
+<tr><td>Topic</td><td><code>{TOPIC}</code></td></tr>
+<tr><td>group-id</td><td><code>&lt;tunombre&gt;-envio-ms</code></td></tr>
+<tr><td>Evento</td><td><code>EnvioEvento(tipo, referencia, destino, peso)</code></td></tr>
+<tr><td>Estados / eventos</td><td><code>PENDIENTE</code> → <code>DESPACHADO</code> + <code>envio.despachado</code>, o <code>CANCELADO</code> + <code>envio.fallido</code></td></tr>
+<tr><td>Disparador de fallo</td><td><code>destino</code> exactamente <code>SIN_COBERTURA</code></td></tr>
+<tr><td>Ruta</td><td><code>{RUTA}</code></td></tr>
+</table></div>
+
+<h3>Saga dentro del servicio</h3>
+<pre><code>POST /api/v1/envios ──202 Accepted──► Productor publica envio.solicitado (llave = referencia)
+                                                   │
+                                                   ▼
+                                     ┌──► Topic envio-eventos ◄───────────────┐
+                                     │             │                             │
+                                     │             ▼                             │
+                                     │   Consumidor del mismo ms                 │
+                                     │   registra la fila en PENDIENTE           │
+                                     │        │                    │             │
+                                     │  destino válido     destino = SIN_COBERTURA     │
+                                     │        ▼                    ▼             │
+                                     └─ DESPACHADO          CANCELADO (compensación)
+                                        publica                publica ──────────┘
+                                        envio.despachado     envio.fallido</code></pre>
 """)
-    partes.append("<h2>1. Carpetas y archivos del proyecto</h2><table><tr><th>Ruta</th><th>Qué es y para qué sirve</th></tr>")
+    p.append('<h2>1. Carpetas que intervienen</h2><div class="tabla"><table><tr><th>Ruta</th><th>Qué es</th></tr>')
     for ruta, desc in FOLDERS:
-        partes.append(f"<tr><td><code>{html.escape(ruta)}</code></td><td>{html.escape(desc)}</td></tr>")
-    partes.append("</table>")
-    partes.append("<h2>2. Conceptos</h2><table><tr><th>Concepto</th><th>Qué es y por qué se usa</th></tr>")
+        p.append(f"<tr><td><code>{e(ruta)}</code></td><td>{e(desc)}</td></tr>")
+    p.append("</table></div>")
+    p.append('<h2>2. Conceptos</h2><div class="tabla"><table><tr><th>Concepto</th><th>Qué es y por qué se usa</th></tr>')
     for nombre, desc in CONCEPTS:
-        partes.append(f"<tr><td><b>{html.escape(nombre)}</b></td><td>{html.escape(desc)}</td></tr>")
-    partes.append("</table>")
-    partes.append("<h2>3. Archivos que genera el script (código completo)</h2>")
+        p.append(f"<tr><td><b>{e(nombre)}</b></td><td>{e(desc)}</td></tr>")
+    p.append("</table></div>")
+    p.append("<h2>3. Archivos que genera el script (código completo)</h2>")
     secciones = [
-        ("services/&lt;tunombre&gt;-notificacion-ms/compose-dev.yml", COMPOSE),
-        ("src/main/resources/db/migration/V1__crear_notificaciones.sql", MIGRACION),
+        ("services/&lt;tunombre&gt;-envio-ms/compose-dev.yml", COMPOSE),
+        ("src/main/resources/db/migration/V1__crear_envios.sql", MIGRACION),
         ("src/main/resources/application.yml", APP_LOCAL),
-        ("infra/eduspace-config/config-repo/&lt;tunombre&gt;-notificacion-ms-dev.yml", CONFIG_CENTRAL),
-        ("infra/eduspace-config/config-repo/eduspace-gateway-dev.yml (ruta que agrega)", GATEWAY_RUTA),
-        ("SecurityConfig.java (regla que agrega)", GATEWAY_PERMIT),
-        ("entity/Notificacion.java", JAVA_ENTIDAD),
-        ("repository/NotificacionRepository.java", JAVA_REPOSITORIO),
-        ("dto/NotificacionRequest.java", JAVA_DTO),
-        ("event/NotificacionEvento.java", JAVA_EVENTO),
-        ("messaging/NotificacionProductor.java", JAVA_PRODUCTOR),
-        ("service/NotificacionService.java", JAVA_SERVICIO),
-        ("controller/NotificacionController.java", JAVA_CONTROLADOR),
-        ("messaging/NotificacionConsumidor.java", JAVA_CONSUMIDOR),
+        ("infra/eduspace-config/config-repo/&lt;tunombre&gt;-envio-ms-dev.yml", CONFIG_CENTRAL),
+        ("infra/eduspace-config/config-repo/eduspace-gateway-dev.yml (ruta que agrega, antes de auth-route)", GATEWAY_RUTA),
+        ("SecurityConfig.java (regla que agrega, antes de anyRequest().authenticated())", GATEWAY_PERMIT),
+        ("entity/Envio.java", JAVA_ENTIDAD),
+        ("repository/EnvioRepository.java", JAVA_REPOSITORIO),
+        ("dto/EnvioRequest.java", JAVA_DTO),
+        ("event/EnvioEvento.java", JAVA_EVENTO),
+        ("messaging/EnvioProductor.java", JAVA_PRODUCTOR),
+        ("service/EnvioService.java", JAVA_SERVICIO),
+        ("controller/EnvioController.java", JAVA_CONTROLADOR),
+        ("messaging/EnvioConsumidor.java", JAVA_CONSUMIDOR),
     ]
     for titulo, plantilla in secciones:
-        ejemplo = sustituir(plantilla, v)
-        partes.append(f"<h3>{titulo}</h3><pre><code>{html.escape(ejemplo)}</code></pre>")
-    partes.append("""<h2>4. Pruebas (orden de la evaluación)</h2>
-<ol>
-<li><b>POST válido (202):</b> <code>curl -i -X POST http://localhost:8088/api/v1/notificaciones -H "Content-Type: application/json" -d '{"referencia":"NOT-001","destinatario":"ana@correo.com","canal":"EMAIL","mensaje":"Tu pedido salió"}'</code></li>
-<li><b>Caso feliz (ENVIADA):</b> <code>podman exec -it &lt;tunombre&gt;-postgres-notificacion-dev psql -U pagatu -d pagatu_notificacion_db -c "SELECT id, referencia, destinatario, estado FROM notificaciones ORDER BY id;"</code></li>
-<li><b>Idempotencia:</b> en Kafka UI, topic notificacion-eventos, Produce message con Key NOT-001 y el mismo JSON. Luego: <code>SELECT referencia, COUNT(*) FROM notificaciones GROUP BY referencia;</code> debe dar 1.</li>
-<li><b>Compensación (CANCELADA):</b> mismo POST con referencia NOT-002 y destinatario INVALIDO. En Kafka UI debe aparecer notificacion.fallida.</li>
-<li><b>GET por el Gateway (200 sin token):</b> <code>curl -i http://localhost:18080/api/v1/notificaciones</code></li>
-<li><b>Prometheus (target UP):</b> <a href="http://localhost:19090/targets">localhost:19090/targets</a>. Tu servicio debe aparecer UP, descubierto por Eureka.</li>
-<li><b>Grafana (ACTIVO / CAÍDO):</b> panel Stat con la consulta <code>max(up{application=~"(?i)&lt;tunombre&gt;-notificacion-ms"}) or vector(0)</code>, value mappings 1 = ACTIVO (verde) y 0 = CAÍDO (rojo). Apaga el servicio (hasta 2 min) y vuelve a encenderlo.</li>
-</ol>
-<h2>4b. Puntos críticos (los que el docente califica en vivo)</h2>
-<div class="aviso">Estos son los pasos en rojo del diagrama de la evaluación. Si uno falla, vale 0. Antes de la evaluación, confirma cada uno con el comando indicado.</div>
+        p.append(f"<h3>{titulo}</h3><pre><code>{e(sustituir(plantilla, v))}</code></pre>")
 
-<div class="critico"><h3>A. Arranque UP (Eureka)</h3>
-<p><b>Qué puede fallar:</b> Postgres apagado, migración con nombre incorrecto, Config Server sin responder, o el servicio arranca sin el perfil <code>dev</code> y no encuentra la base.</p>
-<p><b>Confirmar:</b></p>
-<pre><code>curl -s http://localhost:8088/actuator/health            # debe responder {"status":"UP"}
-curl -s -H "Accept: application/json" http://localhost:18761/eureka/apps/&lt;TUNOMBRE&gt;-NOTIFICACION-MS   # status UP
-curl -s http://localhost:18888/&lt;tunombre&gt;-notificacion-ms/dev   # la config central debe devolver propiedades</code></pre>
-<p><b>Dónde ver el log:</b> en la terminal donde corre <code>./mvnw spring-boot:run</code>. Busca la línea <code>Started ...Application</code>. Para Eureka busca <code>registration status: 204</code>. Si aparece <code>APPLICATION FAILED TO START</code>, lee la línea <code>Caused by:</code> que sigue.</p>
-<p><b>Éxito:</b> health UP, instancia UP en Eureka y <code>Started</code> en el log.</p></div>
+    post_ok = '{"referencia":"ENV-001","destino":"Av. Lima 123","peso":2}'
+    post_ko = '{"referencia":"ENV-002","destino":"SIN_COBERTURA","peso":2}'
+    evento_repetido = '{"tipo":"envio.solicitado","referencia":"ENV-001","destino":"Av. Lima 123","peso":2}'
+    psql = f'{M} exec -it &lt;tunombre&gt;-postgres-envio-dev psql -U {BD_USUARIO} -d {BD}'
+    p.append(f"""<h2>4. Pruebas (orden de la evaluación)</h2>
+<div class="nota">Las pruebas de la saga van <b>directo al puerto del servicio</b> (<code>http://localhost:{PUERTO}</code>). Solo el ítem del Gateway usa <code>18080</code>.
+En PowerShell usa <code>curl.exe</code> (no <code>curl</code>) y comillas dobles escapadas, o usa Git Bash.</div>
+<ol>
+<li><b>Infraestructura:</b> <code>{M} ps</code> → Kafka, Kafka UI, Prometheus, Grafana y <code>&lt;tunombre&gt;-postgres-envio-dev</code> en <i>Up</i>.</li>
+<li><b>Topic</b> (Kafka no lo crea solo):<pre><code>{M} exec eduspace-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic {TOPIC} --partitions 1 --replication-factor 1</code></pre>
+O desde Kafka UI (<a href="http://localhost:18085">localhost:18085</a>) → Topics → Add a Topic.</li>
+<li><b>Gateway (200 sin token):</b><pre><code>curl -i http://localhost:18080{RUTA}</code></pre></li>
+<li><b>POST válido (202) y camino feliz (DESPACHADO):</b><pre><code>curl -i -X POST http://localhost:{PUERTO}{RUTA} -H "Content-Type: application/json" -d '{e(post_ok)}'
+# espera 2 segundos
+curl -s http://localhost:{PUERTO}{RUTA}</code></pre>
+En Kafka UI → Topics → <code>{TOPIC}</code> → Messages: aparecen <code>envio.solicitado</code> y <code>envio.despachado</code> con Key <code>ENV-001</code>.</li>
+<li><b>Idempotencia:</b> Kafka UI → Topics → <code>{TOPIC}</code> → <b>Produce Message</b>. Key: <code>ENV-001</code>. Value:<pre><code>{e(evento_repetido)}</code></pre>
+Luego:<pre><code>{psql} -c "SELECT referencia, COUNT(*) FROM envios GROUP BY referencia;"</code></pre>
+<code>ENV-001</code> con <b>1</b>. En el log: <code>Referencia ENV-001 ya existe, se omite</code>.</li>
+<li><b>Compensación (CANCELADO):</b><pre><code>curl -i -X POST http://localhost:{PUERTO}{RUTA} -H "Content-Type: application/json" -d '{e(post_ko)}'
+curl -s http://localhost:{PUERTO}{RUTA}</code></pre>
+<code>ENV-002</code> en <code>CANCELADO</code> y en Kafka UI el mensaje <code>envio.fallido</code>.</li>
+<li><b>Prometheus:</b> <a href="http://localhost:19090/targets">localhost:19090/targets</a>, job <code>eduspace-services</code>, <code>&lt;TUNOMBRE&gt;-ENVIO-MS</code> en UP.</li>
+<li><b>Grafana:</b> panel Stat con <code>max(up{{application=~"(?i)&lt;tunombre&gt;-envio-ms"}}) or vector(0)</code>, value mappings 1 = ACTIVO (verde), 0 = CAÍDO (rojo). Apaga (Ctrl+C, hasta 2 min → CAÍDO) y enciende (→ ACTIVO).</li>
+</ol>
+
+<h3>Panel de Grafana paso a paso</h3>
+<ol>
+<li><a href="http://localhost:13000">localhost:13000</a> → Dashboards → New → New dashboard → <b>Add visualization</b> → fuente <b>Prometheus</b>.</li>
+<li>Arriba a la derecha, tipo de visualización: <b>Stat</b>.</li>
+<li>Consulta (modo <i>Code</i>): <code>max(up{{application=~"(?i)&lt;tunombre&gt;-envio-ms"}}) or vector(0)</code>.</li>
+<li>Título: <code>Estado de &lt;tunombre&gt;-envio-ms</code>.</li>
+<li><b>Value mappings</b> → Add value mappings → Value <code>1</code> → Display text <code>ACTIVO</code>, color verde; Value <code>0</code> → <code>CAÍDO</code>, color rojo.</li>
+<li><b>Stat styles → Color mode: Background</b> (fondo verde/rojo, como el prototipo).</li>
+<li>Rango de tiempo <i>Last 5 minutes</i>, refresco 5s. Guarda el dashboard.</li>
+</ol>
+
+<h2>4b. Puntos críticos (si uno falla, vale 0)</h2>
+
+<div class="critico"><h3>A. Arranque UP (Config Server + Eureka)</h3>
+<p><b>Qué puede fallar:</b> Postgres apagado, Config Server sin responder, o el servicio arranca sin el perfil <code>dev</code> y no encuentra la base.</p>
+<pre><code>curl -s http://localhost:18888/&lt;tunombre&gt;-envio-ms/dev     # devuelve propiedades
+curl -s http://localhost:{PUERTO}/actuator/health                # {{"status":"UP"}}
+curl -s -H "Accept: application/json" http://localhost:18761/eureka/apps/&lt;TUNOMBRE&gt;-ENVIO-MS</code></pre>
+<p><b>Log:</b> <code>Started ...Application</code> y <code>registration status: 204</code>. Si sale <code>APPLICATION FAILED TO START</code>, lee el <code>Caused by:</code>. Si el Config Server ya estaba arriba antes de correr el script, igual lee el archivo nuevo (lee la carpeta en cada petición).</p></div>
 
 <div class="critico"><h3>B. Ruta del Gateway (permitAll)</h3>
-<p><b>Qué puede fallar:</b> la ruta no existe, quedó después de <code>notificaciones-route</code>, o falta el permitAll del GET. Responde 401, 403 o 404.</p>
-<p><b>Confirmar:</b></p>
-<pre><code>curl -i http://localhost:18080/api/v1/notificaciones     # 200 OK sin token
-grep -n "notificacion-route" infra/eduspace-config/config-repo/eduspace-gateway-dev.yml   # debe aparecer ANTES de notificaciones-route
-grep -n 'api/v1/notificaciones' infra/eduspace-gateway/src/main/java/pe/edu/upeu/eduspace/gateway/config/SecurityConfig.java</code></pre>
-<p><b>Dónde ver el log:</b> la terminal del Gateway. Si cambiaste el YAML, reinicia el Gateway: la configuración se lee al arrancar.</p>
-<p><b>Éxito:</b> 200 OK sin token.</p></div>
+<p><b>Qué puede fallar:</b> no reiniciaste el Gateway después del script (401 o 404), o falta el permitAll.</p>
+<pre><code>curl -i http://localhost:18080{RUTA}      # 200 OK sin token
+grep -n "envio-ms-route" infra/eduspace-config/config-repo/eduspace-gateway-dev.yml
+grep -n "api/v1/envios" infra/eduspace-gateway/src/main/java/pe/edu/upeu/eduspace/gateway/config/SecurityConfig.java</code></pre>
+<p><b>Importante:</b> el permitAll está en código Java: hay que <b>detener y volver a arrancar el Gateway</b> (<code>./mvnw spring-boot:run</code> en <code>infra/eduspace-gateway</code>) para que compile y lo tome. La ruta YAML también se lee al arrancar.</p></div>
 
 <div class="critico"><h3>C. Topic y grupo Stable (Kafka)</h3>
-<p><b>Qué puede fallar:</b> el topic no existe (Kafka de este entorno no lo crea solo), o el group-id no coincide con el nombre del servicio, y el grupo no llega a Stable.</p>
-<p><b>Confirmar:</b></p>
-<pre><code>podman exec eduspace-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
-podman exec eduspace-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group &lt;tunombre&gt;-notificacion-ms</code></pre>
-<p><b>Dónde ver el log:</b> en Kafka UI (<a href="http://localhost:18085">localhost:18085</a>), pestaña <b>Consumers</b>, grupo <code>&lt;tunombre&gt;-notificacion-ms</code>, estado <b>Stable</b>. En el log del servicio, busca <code>partitions assigned</code>.</p>
-<p><b>Éxito:</b> <code>notificacion-eventos</code> aparece en la lista y el grupo está Stable.</p></div>
+<p><b>Qué puede fallar:</b> el topic no existe (el servicio arranca pero el grupo no queda Stable y el POST da 500).</p>
+<pre><code>{M} exec eduspace-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+{M} exec eduspace-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group &lt;tunombre&gt;-envio-ms</code></pre>
+<p><b>Dónde ver:</b> Kafka UI → Consumers → <code>&lt;tunombre&gt;-envio-ms</code> en <b>Stable</b>. Si creaste el topic después de arrancar el servicio, reinícialo.</p></div>
 
-<div class="critico"><h3>D. Pruebas del POST (202 y saga)</h3>
-<p><b>Qué puede fallar:</b> el POST responde 500 (Kafka apagado o topic inexistente), o la fila no llega a ENVIADA/CANCELADA.</p>
-<p><b>Confirmar:</b></p>
-<pre><code>curl -i -X POST http://localhost:8088/api/v1/notificaciones -H "Content-Type: application/json" -d '{"referencia":"NOT-001","destinatario":"ana@correo.com","canal":"EMAIL","mensaje":"Tu pedido salió"}'
-# espera 2 segundos y consulta:
-podman exec -it &lt;tunombre&gt;-postgres-notificacion-dev psql -U pagatu -d pagatu_notificacion_db -c "SELECT referencia, destinatario, estado FROM notificaciones;"</code></pre>
-<p><b>Dónde ver el log:</b> en la terminal del servicio. El consumidor escribe <code>Referencia NOT-001 queda en ENVIADA</code>, o <code>Referencia NOT-001 ya existe, se omite</code> si repites la referencia. Para NOT-002 con INVALIDO debe escribir <code>queda en CANCELADA</code>.</p>
-<p><b>Éxito:</b> 202, NOT-001 en ENVIADA, NOT-002 en CANCELADA, y en Kafka UI aparecen <code>notificacion.enviada</code> y <code>notificacion.fallida</code>.</p></div>
+<div class="critico"><h3>D. Saga (202, DESPACHADO, CANCELADO)</h3>
+<p><b>Qué puede fallar:</b> POST 500 (Kafka apagado o sin topic), o la fila queda en PENDIENTE (el consumidor falló: mira el log).</p>
+<p><b>Log esperado:</b> <code>Referencia ENV-001 queda en DESPACHADO</code>, <code>Referencia ENV-002 queda en CANCELADO</code>, <code>Referencia ENV-001 ya existe, se omite</code>.</p></div>
 
 <div class="critico"><h3>E. Prometheus (target UP)</h3>
-<p><b>Qué puede fallar:</b> Prometheus no ve el servicio porque Eureka no lo tiene, o la configuración todavía usa la IP fija.</p>
-<p><b>Confirmar:</b></p>
-<pre><code>curl -s "http://localhost:19090/api/v1/query?query=up{application=~\"(?i)&lt;tunombre&gt;-notificacion-ms\"}"    # value 1
-curl -s http://localhost:19090/api/v1/status/config | grep -c 192.168.1.27     # debe ser 0</code></pre>
-<p><b>Dónde ver:</b> <a href="http://localhost:19090/targets">localhost:19090/targets</a>, job <code>eduspace-services</code>, tu servicio en UP.</p>
-<p><b>Éxito:</b> la consulta devuelve 1 y el target aparece UP.</p></div>
+<pre><code>curl -s "http://localhost:19090/api/v1/query?query=up%7Bapplication%3D~%22(%3Fi)&lt;tunombre&gt;-envio-ms%22%7D"   # value "1"</code></pre>
+<p>Prometheus refresca Eureka cada 10 s y lee cada 15 s: espera ~30 s después de arrancar.</p></div>
 
 <div class="critico"><h3>F. Grafana (ACTIVO / CAÍDO)</h3>
-<p><b>Qué puede fallar:</b> la consulta no coincide, el mapeo está al revés, o el dashboard no carga (SELinux o un volumen de Grafana viejo).</p>
-<p><b>Confirmar:</b> en Grafana crea un panel Stat con la fuente Prometheus y la consulta <code>max(up{application=~"(?i)&lt;tunombre&gt;-notificacion-ms"}) or vector(0)</code>. Value mappings: <code>1</code> = ACTIVO (verde), <code>0</code> = CAÍDO (rojo).</p>
-<p><b>Dónde ver:</b> en el panel, con el rango de tiempo de <i>Last 5 minutes</i> para no ver datos viejos. Apaga el servicio con Ctrl+C: debe pasar a CAÍDO en hasta 2 minutos.</p>
-<p><b>Éxito:</b> verde con el servicio arriba, rojo al apagarlo, verde otra vez al encenderlo.</p></div>
+<p><b>Qué puede fallar:</b> sin <code>or vector(0)</code> el panel dice <i>No data</i> al apagar; mapeo al revés; rango de tiempo largo que muestra datos viejos.</p>
+<p><b>Éxito:</b> verde con el servicio arriba, rojo al apagarlo (hasta 2 min), verde otra vez al encenderlo.</p></div>
 
 <h3>Antes de la evaluación</h3>
-<div class="ok">Corre la lista completa en este orden: infraestructura (Config, Eureka, Gateway, Kafka, Prometheus, Grafana) → tu base → el servicio → topic → POST → Prometheus → Grafana.</div>
+<div class="ok">Orden: Kafka y obs → Config (18888) → Eureka (18761) → correr el script → Gateway (18080, reiniciado) → base del servicio → topic → servicio → pruebas → Prometheus → Grafana.</div>
 
-<h2>5. Puntaje</h2>
-<table><tr><th>Ítem</th><th>Puntos</th></tr>
-<tr><td>Base de datos y migración</td><td>1</td></tr>
-<tr><td>Configuración central y Eureka</td><td>1</td></tr>
-<tr><td>Ruta del Gateway y permitAll</td><td>1</td></tr>
-<tr><td>Configuración de Kafka y grupo Stable</td><td>3</td></tr>
-<tr><td>Topic y mensaje notificacion.solicitada</td><td>2</td></tr>
-<tr><td>Camino feliz (ENVIADA)</td><td>2</td></tr>
-<tr><td>Idempotencia (una sola fila)</td><td>1</td></tr>
-<tr><td>Compensación (CANCELADA y notificacion.fallida)</td><td>3</td></tr>
-<tr><td>Target UP en Prometheus</td><td>1</td></tr>
-<tr><td>Consulta del panel</td><td>2</td></tr>
-<tr><td>Mapeo ACTIVO / CAÍDO</td><td>1</td></tr>
-<tr><td>Apagar: CAÍDO</td><td>1</td></tr>
-<tr><td>Encender: ACTIVO</td><td>1</td></tr>
-<tr><th>Total</th><th>20</th></tr></table>
-<h2>6. Cómo explicar tu trabajo en la evaluación (para estudiar)</h2>
-<div class="aviso">Esta sección es para que <b>entiendas</b> cada parte de tu código y puedas explicarla con tus palabras. Si no entiendes una respuesta, vuelve a la sección de código correspondiente y léela línea por línea antes de la evaluación.</div>
+<h2>5. Puntaje</h2><div class="tabla"><table><tr><th>Pregunta</th><th>Ítem</th><th>Puntos</th></tr>
+<tr><td>1</td><td>Postgres y migración V1__crear_envios.sql</td><td>1</td></tr>
+<tr><td>1</td><td>Config Server y Eureka</td><td>1</td></tr>
+<tr><td>1</td><td>Ruta del Gateway y permitAll para /api/v1/envios</td><td>1</td></tr>
+<tr><td>2</td><td>Configuración de Kafka y grupo estable</td><td>3</td></tr>
+<tr><td>2</td><td>Topic envio-eventos y mensaje envio.solicitado</td><td>2</td></tr>
+<tr><td>3</td><td>Camino feliz: DESPACHADO</td><td>2</td></tr>
+<tr><td>3</td><td>Idempotencia: una sola fila</td><td>1</td></tr>
+<tr><td>3</td><td>Compensación: SIN_COBERTURA deja CANCELADO</td><td>3</td></tr>
+<tr><td>4</td><td>Target UP en Prometheus</td><td>1</td></tr>
+<tr><td>4</td><td>Consulta del panel</td><td>2</td></tr>
+<tr><td>4</td><td>Mapeo ACTIVO / CAÍDO</td><td>1</td></tr>
+<tr><td>4</td><td>Apagar: CAÍDO</td><td>1</td></tr>
+<tr><td>4</td><td>Encender: ACTIVO</td><td>1</td></tr>
+<tr><th></th><th>Total</th><th>20</th></tr></table></div>
 
-<h3>6.1 Regla de oro al explicar</h3>
-<ul>
-<li>Di <b>qué</b> hace la pieza, <b>por qué</b> existe y <b>qué pasa si falla</b>. Esas tres cosas muestran dominio.</li>
-<li>Señala el archivo y la línea mientras hablas. Por ejemplo: "esta anotación en el consumidor es la que conecta con Kafka".</li>
-<li>Si no sabes algo, dilo y explica cómo lo comprobarías: "no lo sé de memoria, pero lo confirmo con este comando y este log".</li>
-</ul>
-
-<h3>6.2 Preguntas probables y respuestas modelo</h3>
+<h2>6. Cómo explicar tu trabajo</h2>
+<div class="aviso">Di <b>qué</b> hace la pieza, <b>por qué</b> existe y <b>qué pasa si falla</b>. Señala el archivo y la línea mientras hablas.</div>
 
 <div class="critico"><h3>¿Por qué el POST responde 202 y no 201?</h3>
-<p><b>Respuesta modelo:</b> "201 significa que el recurso ya se creó. Aquí el POST no guarda nada: solo publica la solicitud en Kafka. El procesamiento es asíncrono, así que respondo 202 Accepted, que significa recibido y en proceso. El resultado final (ENVIADA o CANCELADA) se consulta después con el GET."</p>
-<p><b>Dónde está:</b> <code>NotificacionController.crear</code> devuelve <code>ResponseEntity.status(HttpStatus.ACCEPTED)</code>.</p></div>
+<p>"201 significa que el envío ya se creó. Aquí el POST no guarda nada: solo publica <code>envio.solicitado</code> en Kafka. El proceso es asíncrono, por eso 202 Accepted. El resultado (DESPACHADO o CANCELADO) se consulta con el GET." — <code>EnvioController.crear</code>.</p></div>
 
 <div class="critico"><h3>¿Por qué la llave del mensaje es la referencia?</h3>
-<p><b>Respuesta modelo:</b> "Kafka manda los mensajes con la misma llave a la misma partición, y dentro de una partición el orden se conserva. Usando la referencia como llave, todos los eventos de una misma notificación (solicitada, enviada o fallida) llegan en orden."</p>
-<p><b>Dónde está:</b> <code>NotificacionProductor.publicar</code>: <code>kafka.send(topic, evento.referencia(), evento)</code>.</p></div>
+<p>"Kafka manda los mensajes con la misma llave a la misma partición, y dentro de una partición se conserva el orden. Así solicitada y confirmada/fallida de un envío llegan en orden." — <code>kafka.send(topic, evento.referencia(), evento)</code> en <code>EnvioProductor</code>.</p></div>
 
 <div class="critico"><h3>¿Qué pasa si Kafka se cae cuando llega el POST?</h3>
-<p><b>Respuesta modelo:</b> "El productor espera la confirmación de Kafka con <code>.join()</code>. Si Kafka no responde, la excepción sale y el POST responde error (500), en vez de decir 202 y perder el mensaje. Así el cliente sabe que hay que reintentar. El servicio no se cae: solo falla esa petición."</p>
-<p><b>Dónde está:</b> la línea <code>kafka.send(...).join()</code> en <code>NotificacionProductor</code>.</p></div>
+<p>"El productor espera la confirmación con <code>.join()</code>. Si Kafka no responde, el POST da 500 en vez de decir 202 y perder el mensaje. El servicio no se cae, solo falla esa petición."</p></div>
 
-<div class="critico"><h3>¿Qué es la idempotencia y dónde la implementaste?</h3>
-<p><b>Respuesta modelo:</b> "Idempotencia significa que repetir la misma operación no cambia el resultado. Si llega dos veces <code>notificacion.solicitada</code> con la misma referencia, solo queda una fila. Lo hago con dos defensas: primero <code>existsByReferencia</code> antes de insertar, y si dos mensajes llegan a la vez, la restricción UNIQUE de la base rechaza la segunda fila. Esa excepción la capturo y la trato como duplicado."</p>
-<p><b>Dónde está:</b> <code>NotificacionConsumidor.on</code> (paso 2 y el <code>try</code> de <code>saveAndFlush</code>), y <code>V1__crear_notificaciones.sql</code> (la línea <code>CONSTRAINT uk_notificaciones_referencia UNIQUE</code>).</p></div>
+<div class="critico"><h3>¿Dónde está la idempotencia?</h3>
+<p>"Dos defensas: <code>existsByReferencia</code> antes de insertar, y la restricción <code>UNIQUE</code> de la base si dos mensajes llegan a la vez. Esa excepción la capturo y la trato como duplicado. Uso <code>saveAndFlush</code> para que el INSERT ocurra dentro del <code>try</code>." — <code>EnvioConsumidor.on</code> y <code>V1__crear_envios.sql</code>.</p></div>
 
-<div class="critico"><h3>¿Por qué usaste saveAndFlush?</h3>
-<p><b>Respuesta modelo:</b> "<code>save</code> puede esperar al final de la transacción para escribir en la base. Con <code>saveAndFlush</code> el INSERT se ejecuta en ese momento. Así, si la restricción UNIQUE falla, la excepción salta dentro del <code>try</code> y puedo manejar el duplicado en ese mismo punto."</p></div>
-
-<div class="critico"><h3>¿Qué es una compensación y en qué se diferencia de un rollback?</h3>
-<p><b>Respuesta modelo:</b> "Un rollback deshace una transacción: la fila desaparece como si nunca hubiera existido. Una compensación es un paso nuevo que corrige el resultado. Aquí, si el destinatario es INVALIDO, la fila pasa a CANCELADA y publico <code>notificacion.fallida</code>. La fila se conserva para que se vea qué pasó y el servicio sigue funcionando."</p></div>
+<div class="critico"><h3>¿Compensación o rollback?</h3>
+<p>"Un rollback deshace: la fila desaparece. La compensación es un paso nuevo que corrige: si el destino es SIN_COBERTURA, la fila pasa a CANCELADO y publico <code>envio.fallido</code>. La fila queda para ver qué pasó y el servicio sigue funcionando."</p></div>
 
 <div class="critico"><h3>¿Por qué el consumidor ignora sus propios eventos?</h3>
-<p><b>Respuesta modelo:</b> "El consumidor escucha el mismo topic donde publica. Si no filtrara, procesaría sus propias salidas (enviada y fallida) y entraría en un bucle. Por eso solo procesa <code>notificacion.solicitada</code> y sale sin hacer nada con los demás."</p>
-<p><b>Dónde está:</b> el primer <code>if</code> de <code>on(...)</code>.</p></div>
+<p>"Escucha el mismo topic donde publica. Si no filtrara, procesaría <code>envio.despachado</code> y <code>envio.fallido</code>. Solo procesa <code>envio.solicitado</code>." — el primer <code>if</code> de <code>on(...)</code>.</p></div>
 
-<div class="critico"><h3>¿Qué hace @Transactional aquí? ¿Hay algún riesgo?</h3>
-<p><b>Respuesta modelo:</b> "<code>@Transactional</code> hace que la escritura en la base (PENDIENTE, luego ENVIADA o CANCELADA) ocurra en una sola transacción, así no queda una fila a medias. Un riesgo honesto: el envío a Kafka no forma parte de la transacción de la base. Si la base confirma y luego Kafka falla, el evento de salida se pierde. Una solución profesional sería el patrón outbox, que no implementé porque la evaluación no lo pide."</p></div>
+<div class="critico"><h3>¿@Transactional tiene algún riesgo?</h3>
+<p>"Las escrituras en la base van en una transacción. Pero el envío a Kafka no es parte de ella: si la base confirma y Kafka falla, el evento de salida se pierde. Lo profesional sería el patrón outbox; la evaluación no lo pide."</p></div>
 
-<div class="critico"><h3>¿Qué es el group-id y por qué es el nombre del servicio?</h3>
-<p><b>Respuesta modelo:</b> "El group-id identifica al grupo de consumidores. Kafka reparte las particiones entre los miembros de un mismo grupo y guarda hasta dónde leyó cada grupo. Lo pongo igual al nombre del servicio para que el grupo se vea en Kafka UI con ese nombre y se pueda comprobar que está Stable."</p>
-<p><b>Dónde está:</b> <code>groupId</code> de <code>@KafkaListener</code> y <code>spring.kafka.consumer.group-id</code> en el archivo del Config Server.</p></div>
+<div class="critico"><h3>group-id, auto-offset-reset y ErrorHandlingDeserializer</h3>
+<p>"El group-id es el nombre del servicio: así se ve en Kafka UI y Kafka guarda hasta dónde leyó. <code>earliest</code> hace que un grupo nuevo empiece desde el primer mensaje. <code>ErrorHandlingDeserializer</code> evita que un mensaje mal formado detenga al consumidor. El tipo por defecto (<code>EnvioEvento</code>) y el paquete confiable permiten leer el JSON sin cabeceras de tipo, por eso funciona el mensaje producido a mano desde Kafka UI."</p></div>
 
-<div class="critico"><h3>¿Qué hace auto-offset-reset: earliest?</h3>
-<p><b>Respuesta modelo:</b> "Si el grupo es nuevo y no tiene posición guardada, empieza desde el primer mensaje del topic. Así, si el servicio arranca después de que se publicaron eventos, igual los procesa."</p></div>
+<div class="critico"><h3>Flyway y ddl-auto: validate</h3>
+<p>"Flyway crea la tabla con scripts versionados, una sola vez. Con <code>validate</code> Hibernate no toca la tabla: solo verifica que la entidad coincida. Si no coincide, el servicio no arranca y el error se ve al inicio."</p></div>
 
-<div class="critico"><h3>¿Para qué sirve ErrorHandlingDeserializer?</h3>
-<p><b>Respuesta modelo:</b> "Si llega un mensaje con formato incorrecto, el deserializador normal lanzaría una excepción y el consumidor se detendría. Con ErrorHandlingDeserializer, el mensaje malo se descarta de forma controlada y el consumidor sigue con los siguientes."</p></div>
+<div class="critico"><h3>Config Server, perfil dev y Eureka</h3>
+<p>"El <code>application.yml</code> local solo tiene el nombre, el perfil <code>dev</code> y el Config Server. Todo lo demás está en <code>&lt;tunombre&gt;-envio-ms-dev.yml</code>. Al arrancar me registro en Eureka; el Gateway (<code>lb://</code>) y Prometheus me encuentran por el nombre."</p></div>
 
-<div class="critico"><h3>¿Qué hace ddl-auto: validate y por qué Flyway?</h3>
-<p><b>Respuesta modelo:</b> "Flyway crea y cambia la base con scripts versionados (V1, V2...), y se ejecutan una sola vez y en orden. Con <code>ddl-auto: validate</code>, Hibernate no toca la tabla: solo verifica que la entidad coincida con lo que creó Flyway. Si no coinciden, el servicio no arranca, y eso es bueno porque detecta el error al inicio."</p></div>
+<div class="critico"><h3>¿Por qué (?i) y or vector(0) en el panel?</h3>
+<p>"Eureka guarda el nombre en mayúsculas: <code>(?i)</code> compara sin distinguirlas. <code>or vector(0)</code> devuelve 0 cuando la serie desaparece; sin eso el panel diría <i>No data</i> y no CAÍDO. Tarda hasta 2 minutos porque Eureka retiene la instancia un tiempo."</p></div>
 
-<div class="critico"><h3>¿Cómo se registra tu servicio en Eureka y por qué lo necesitas?</h3>
-<p><b>Respuesta modelo:</b> "Al arrancar, el cliente de Eureka se registra con su nombre y dirección, y envía un latido cada 30 segundos. El Gateway usa <code>lb://</code> para buscar el servicio por nombre en Eureka, y Prometheus también lo descubre por Eureka. Si el servicio se apaga, deja de enviar latidos y Eureka lo quita del registro: puede tardar hasta 2 minutos."</p></div>
-
-<div class="critico"><h3>¿Qué es el Config Server y qué es lo que guarda para tu servicio?</h3>
-<p><b>Respuesta modelo:</b> "Es un servidor que entrega la configuración desde un repositorio central. Mi servicio tiene en su <code>application.yml</code> solo el nombre, el perfil <code>dev</code> y la dirección del Config Server. La base, Kafka, Eureka y Actuator están en <code>&lt;tunombre&gt;-notificacion-ms-dev.yml</code>. Así puedo cambiar la configuración sin recompilar."</p></div>
-
-<div class="critico"><h3>¿Por qué el perfil dev?</h3>
-<p><b>Respuesta modelo:</b> "El Config Server busca la configuración por nombre y perfil. Mi archivo se llama <code>-dev.yml</code>, así que el servicio tiene que pedir el perfil <code>dev</code>. Si no lo activo, el servicio no recibe la base de datos y no arranca. Por eso está <code>spring.profiles.active</code> en el archivo local."</p></div>
-
-<div class="critico"><h3>¿Cómo funciona la ruta del Gateway y para qué sirve permitAll?</h3>
-<p><b>Respuesta modelo:</b> "La ruta decide a qué servicio va la petición por el patrón de la URL: <code>Path=/api/v1/notificaciones/**</code> va a <code>lb://&lt;servicio&gt;</code>. Después, la seguridad decide si pasa sin token. Las reglas se evalúan en orden: por eso la regla <code>permitAll</code> del GET va antes de <code>anyRequest().authenticated()</code>. Si estuviera después, la regla general la bloquearía."</p></div>
-
-<div class="critico"><h3>¿Por qué el orden de las rutas importa?</h3>
-<p><b>Respuesta modelo:</b> "El Gateway toma la primera ruta que coincide. Si la ruta de <code>notificaciones-ms</code> del grupo está antes, mis peticiones llegarían a ese servicio. Por eso mi ruta va antes, y lo digo como decisión que confirmé con el grupo."</p></div>
-
-<div class="critico"><h3>¿Cómo sabe Prometheus que tu servicio existe?</h3>
-<p><b>Respuesta modelo:</b> "Con <code>eureka_sd_configs</code>. Prometheus pide a Eureka la lista de servicios y raspa <code>/actuator/prometheus</code> de cada uno. La etiqueta <code>application</code> toma el nombre que tiene el servicio en Eureka. La métrica <code>up</code> vale 1 si el target responde y 0 si no."</p></div>
-
-<div class="critico"><h3>¿Por qué la consulta del panel tiene (?i) y or vector(0)?</h3>
-<p><b>Respuesta modelo:</b> "Eureka guarda el nombre en mayúsculas, así que <code>(?i)</code> hace la comparación sin distinguir mayúsculas. <code>max(...)</code> toma el valor del servicio. Y <code>or vector(0)</code> devuelve 0 cuando la serie desaparece: sin eso, al apagar el servicio el panel quedaría en 'No data' y no marcaría CAÍDO."</p></div>
-
-<div class="critico"><h3>¿Qué significan ACTIVO y CAÍDO, y por qué tarda en cambiar?</h3>
-<p><b>Respuesta modelo:</b> "El panel muestra 1 como ACTIVO (verde) y 0 como CAÍDO (rojo), con value mappings. Al apagar el servicio, Prometheus lo ve caído en el siguiente raspado, pero Eureka conserva la instancia un rato antes de quitarla. Por eso el cambio puede tardar hasta 2 minutos, y no es un fallo."</p></div>
-
-<h3>6.3 Cómo demostrar el dominio (guion de 10 minutos)</h3>
-<ol>
-<li><b>Infraestructura (1 min):</b> muestra <code>podman ps</code> y Eureka. Di qué hace cada una: Config, Eureka, Gateway, Kafka, Prometheus, Grafana.</li>
-<li><b>Configuración (2 min):</b> abre <code>&lt;tunombre&gt;-notificacion-ms-dev.yml</code>. Explica la base, Kafka, el perfil y Eureka.</li>
-<li><b>Código (3 min):</b> abre el productor y el consumidor. Explica el flujo: POST, 202, topic, consumidor, PENDIENTE, ENVIADA o CANCELADA.</li>
-<li><b>Pruebas (3 min):</b> POST NOT-001, consulta de la tabla, Kafka UI con los dos eventos. Luego INVALIDO y la compensación.</li>
-<li><b>Caída (1 min):</b> apaga el servicio con Ctrl+C y muestra el panel en CAÍDO. Explica por qué puede tardar.</li>
-</ol>
-
-<h3>6.4 Frases que dan confianza</h3>
+<h3>Errores que hay que evitar</h3>
 <ul>
-<li>"Lo compruebo así: ..." (y muestras el comando o el log).</li>
-<li>"La decisión la tomé porque ... y el riesgo es ..." (muestra que conoces las consecuencias).</li>
-<li>"Eso no lo cubre la evaluación, pero en un sistema real haría ..." (muestra criterio sin salirte del tema).</li>
+<li>Decir "el POST guarda la envio": solo publica.</li>
+<li>Decir "rollback" para la compensación.</li>
+<li>Decir que Kafka crea el topic solo: aquí no.</li>
+<li>Olvidar reiniciar el Gateway después de agregar el permitAll.</li>
 </ul>
-
-<h3>6.5 Errores que hay que evitar</h3>
-<ul>
-<li>Decir "el POST guarda la notificación": no la guarda, solo publica.</li>
-<li>Decir "rollback" para la compensación: son cosas distintas.</li>
-<li>Responder de memoria un valor de configuración sin mirar el archivo.</li>
-<li>Decir que Kafka crea el topic solo: en este entorno no lo crea.</li>
-</ul>
-
 </body></html>""")
-    return "".join(partes)
+    return "".join(p)
+
+
+def manual_md(v):
+    """Versión Markdown para copiar el código: archivo por archivo, en el orden en que se crean."""
+    M = MOTOR
+    tn, serv, paq = v["TN"], v["SERV"], v["PAQ"]
+    carpeta_java = "src/main/java/" + paq.replace(".", "/")
+    md = [f"""# Examen V1: `{serv}` — código para copiar
+
+> Reemplaza **`{tn}`** por tu nombre (minúsculas, sin tildes ni espacios) en **todos** los archivos, rutas y comandos.
+> Puerto del servicio **{PUERTO}** (el 8090 lo usa `auth-ms`). Base en el puerto **{BD_PUERTO_HOST}**.
+
+## 0. Crear el proyecto en Spring Initializr
+
+- Project: **Maven** · Language: **Java** · Spring Boot: **{BOOT}** · Java: **{JAVA}** · Packaging: **Jar**
+- Group: `{GRUPO}` · Artifact y Name: `{serv}` · Package name: `{paq}`
+- Dependencias: **Spring Web, Spring Data JPA, PostgreSQL Driver, Flyway Migration, Validation, Spring for Apache Kafka,
+  Spring Boot Actuator, Prometheus, Config Client, Eureka Discovery Client** (sin Spring Security)
+- Descomprime en `services/{serv}/` y **borra** `src/main/resources/application.properties`.
+
+## 1. Base de datos
+
+### `services/{serv}/compose-dev.yml`
+```yaml
+{sustituir(COMPOSE, v).rstrip()}
+```
+
+```bash
+cd services/{serv}
+{M} compose -f compose-dev.yml up -d
+```
+
+### `services/{serv}/src/main/resources/db/migration/V1__crear_envios.sql`
+```sql
+{MIGRACION.rstrip()}
+```
+
+## 2. Configuración
+
+### `services/{serv}/src/main/resources/application.yml`
+```yaml
+{sustituir(APP_LOCAL, v).rstrip()}
+```
+
+### `infra/eduspace-config/config-repo/{serv}-dev.yml`
+```yaml
+{sustituir(CONFIG_CENTRAL, v).rstrip()}
+```
+
+## 3. Gateway
+
+### `infra/eduspace-config/config-repo/eduspace-gateway-dev.yml` — pegar **antes** de `- id: auth-route`
+```yaml
+{sustituir(GATEWAY_RUTA, v).rstrip()}
+```
+
+### `infra/eduspace-gateway/src/main/java/pe/edu/upeu/eduspace/gateway/config/SecurityConfig.java` — pegar **antes** de `auth.anyRequest().authenticated();`
+```java
+{sustituir(GATEWAY_PERMIT, v).strip()}
+```
+
+> Después **detén y vuelve a arrancar el Gateway** (`./mvnw spring-boot:run` en `infra/eduspace-gateway`). Sin eso, el GET da 401.
+
+## 4. Código Java (`services/{serv}/{carpeta_java}/`)
+"""]
+    archivos = [
+        ("entity/Envio.java", JAVA_ENTIDAD), ("repository/EnvioRepository.java", JAVA_REPOSITORIO),
+        ("dto/EnvioRequest.java", JAVA_DTO), ("event/EnvioEvento.java", JAVA_EVENTO),
+        ("messaging/EnvioProductor.java", JAVA_PRODUCTOR), ("service/EnvioService.java", JAVA_SERVICIO),
+        ("controller/EnvioController.java", JAVA_CONTROLADOR), ("messaging/EnvioConsumidor.java", JAVA_CONSUMIDOR),
+    ]
+    for ruta, plantilla in archivos:
+        md.append(f"### `{ruta}`\n```java\n{sustituir(plantilla, v).rstrip()}\n```\n")
+    md.append(f"""## 5. Topic y arranque
+
+```bash
+{M} exec eduspace-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic {TOPIC} --partitions 1 --replication-factor 1
+cd services/{serv}
+./mvnw spring-boot:run
+```
+
+## 6. Pruebas
+
+> En PowerShell usa `curl.exe` o corre estos comandos en Git Bash.
+
+```bash
+# Gateway: 200 sin token
+curl -i http://localhost:18080{RUTA}
+
+# Camino feliz: 202 y luego DESPACHADO
+curl -i -X POST http://localhost:{PUERTO}{RUTA} -H "Content-Type: application/json" -d '{{"referencia":"ENV-001","destino":"Av. Lima 123","peso":2}}'
+curl -s http://localhost:{PUERTO}{RUTA}
+
+# Compensación: 202 y luego CANCELADO (+ envio.fallido en Kafka UI)
+curl -i -X POST http://localhost:{PUERTO}{RUTA} -H "Content-Type: application/json" -d '{{"referencia":"ENV-002","destino":"SIN_COBERTURA","peso":2}}'
+curl -s http://localhost:{PUERTO}{RUTA}
+```
+
+**Idempotencia:** Kafka UI (http://localhost:18085) → Topics → `{TOPIC}` → **Produce Message**. Key `ENV-001`, Value:
+```json
+{{"tipo":"envio.solicitado","referencia":"ENV-001","destino":"Av. Lima 123","peso":2}}
+```
+```bash
+{M} exec -it {tn}-postgres-envio-dev psql -U {BD_USUARIO} -d {BD} -c "SELECT referencia, COUNT(*) FROM envios GROUP BY referencia;"
+```
+
+## 7. Grafana (panel Stat)
+
+Consulta:
+```text
+max(up{{application=~"(?i){serv}"}}) or vector(0)
+```
+- Value mappings: `1` → **ACTIVO** (verde), `0` → **CAÍDO** (rojo). Color mode: **Background**. Rango: *Last 5 minutes*.
+- Prometheus Targets: http://localhost:19090/targets → `{serv.upper()}` en UP.
+""")
+    return "\n".join(md)
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Genera todo el examen V4 en eduspacePRACTICA.")
+    ap = argparse.ArgumentParser(description="Genera todo el examen V1 (<tunombre>-envio-ms).")
     ap.add_argument("--tunombre", help="Tu nombre sin tildes ni espacios, por ejemplo angelsullon")
-    ap.add_argument("--raiz", help="Raíz de eduspacePRACTICA (por defecto, la que contiene docs/)")
+    ap.add_argument("--raiz", help="Raíz del proyecto (por defecto, la que contiene docs/)")
     ap.add_argument("--si", action="store_true", help="No pedir confirmación")
     ap.add_argument("--sin-compilar", action="store_true", help="No compilar el servicio al final")
-    ap.add_argument("--manual", action="store_true", help="Solo regenerar docs/examen/guia-examen-v4.html")
+    ap.add_argument("--manual", action="store_true", help="Solo regenerar docs/examen/guia-examen-v1.html")
+    ap.add_argument("--md", action="store_true", help="Solo generar docs/examen/guia-examen-v1-codigo.md (con --tunombre, ya con tu nombre)")
     args = ap.parse_args()
 
     raiz = os.path.abspath(args.raiz or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     verificar_raiz(raiz)
 
+    if args.md:
+        salida = os.path.join(raiz, "docs/examen/guia-examen-v1-codigo.md")
+        with open(salida, "w", encoding="utf-8", newline="\n") as f:
+            f.write(manual_md(valores_para(limpiar_nombre(args.tunombre or "") or "tunombre")))
+        print("Markdown escrito en", salida)
+        return
+
     if args.manual:
-        salida = os.path.join(raiz, "docs/examen/guia-examen-v4.html")
-        with open(salida, "w", encoding="utf-8") as f:
+        salida = os.path.join(raiz, "docs/examen/guia-examen-v1.html")
+        with open(salida, "w", encoding="utf-8", newline="\n") as f:
             f.write(manual_html(valores_para("tunombre")))
         print("Manual escrito en", salida)
         return
@@ -985,13 +1094,13 @@ def main():
     tn = limpiar_nombre(args.tunombre or TU_NOMBRE or input("Tu nombre (ejemplo: Ángel Sullón -> angelsullon): "))
     if not tn or not re.match(r"^[a-z][a-z0-9]*$", tn):
         raise SystemExit("El nombre debe empezar con letra y tener solo letras y números.")
-    print(f"Se creará: services/{tn}-{SERVICIO_BASE} con paquete {GRUPO}.{tn}.notificacion")
+    print(f"Se creará: services/{tn}-{SERVICIO_BASE} con paquete {GRUPO}.{tn}.envio (puerto {PUERTO})")
     if not args.si and input("¿Continuar? [s/N] ").strip().lower() != "s":
         raise SystemExit("Cancelado.")
 
     creados, modificados, pasos = [], [], []
     serv = generar(raiz, tn, not args.sin_compilar, creados, modificados, pasos)
-    imprimir_resumen(serv, creados, modificados, pasos, raiz)
+    imprimir_resumen(serv, tn, creados, modificados, pasos, raiz)
 
 
 if __name__ == "__main__":
