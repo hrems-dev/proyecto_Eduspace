@@ -7,7 +7,7 @@ Uso (desde la raíz del proyecto):
     python docs/examen/generar_examen_v1.py --tunombre angelsullon --si
     python docs/examen/generar_examen_v1.py --manual   # regenera docs/examen/guia-examen-v1.html
 
-Qué hace, en orden:
+Qué hace, en orden: python.exe generar_examen.py
   1. Verifica que estás en el proyecto correcto.
   2. Crea services/<tunombre>-envio-ms con Spring Initializr (Boot 4.1.1, Java 21).
   3. Agrega compose-dev.yml (base PostgreSQL propia, puerto 15436).
