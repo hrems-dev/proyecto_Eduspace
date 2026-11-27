@@ -1,0 +1,9 @@
+# Probe HTTP para /actuator/health de cada microservicio.
+# Spring devuelve 503 cuando algún componente (p. ej. la base de datos) está DOWN -> probe_success = 0.
+modules:
+  http_2xx:
+    prober: http
+    timeout: 20s
+    http:
+      method: GET
+      valid_status_codes: [200]

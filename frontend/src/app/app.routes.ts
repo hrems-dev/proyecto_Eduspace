@@ -163,6 +163,13 @@ export const routes: Routes = [
         loadComponent: () => import('./features/pagos/cuentas/cuentas.component').then(m => m.CuentasComponent)
       },
       {
+        path: 'pagos/cobrar',
+        title: 'Recibir pago · Horizonte del Valle',
+        canActivate: [roleGuard],
+        data: { roles: ['ADMIN'], modo: 'cobro' },
+        loadComponent: () => import('./features/caja/caja.component').then(m => m.CajaComponent)
+      },
+      {
         path: 'pagos/cobranza',
         canActivate: [roleGuard],
         data: { roles: PERSONAL },
@@ -197,6 +204,12 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { roles: PERSONAL },
         loadComponent: () => import('./features/matriculas/cupos.component').then(m => m.CuposComponent)
+      },
+      {
+        path: 'matriculas/deudas',
+        canActivate: [roleGuard],
+        data: { roles: PERSONAL },
+        loadComponent: () => import('./features/matriculas/deudas.component').then(m => m.DeudasComponent)
       },
       {
         path: 'docente/inicio',

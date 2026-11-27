@@ -15,7 +15,14 @@ public final class PasarelaSimulada {
     public static final Set<String> BANCOS = Set.of("BCP", "BBVA", "INTERBANK", "SCOTIABANK", "BANCO_NACION");
 
     /** Lo que la persona escribe en la pantalla de pago de la pasarela. */
-    public record Datos(String medio, String tarjetaNumero, String vencimiento, String cvv, String celular, String banco, String titular) {}
+    public record Datos(String medio, String tarjetaNumero, String vencimiento, String cvv, String celular, String banco, String titular, String correo) {}
+
+    /** Correo de quien paga: se usa para el comprobante. Obligatorio. */
+    public static String correoValido(String correo) {
+        String c = correo == null ? "" : correo.trim();
+        if (!c.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) throw new IllegalArgumentException("Escribe un correo válido para el comprobante.");
+        return c;
+    }
 
     /** Lo que devuelve la pasarela: aprobada o no, su id de transacción, el medio y el nombre de quien paga. */
     public record Resultado(boolean aprobada, String transaccionId, String mensaje, String medio, String pagador, String detalle) {}

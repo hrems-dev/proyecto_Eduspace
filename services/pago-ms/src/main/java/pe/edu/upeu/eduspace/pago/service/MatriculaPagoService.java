@@ -213,6 +213,8 @@ public class MatriculaPagoService {
             ordenes.save(orden);
             throw new BusinessRuleException("La orden venció: genera una nueva para pagar lo que falta.");
         }
+        String correo;
+        try { correo = PasarelaSimulada.correoValido(datos.correo()); } catch (IllegalArgumentException e) { throw new BusinessRuleException(e.getMessage()); }
         PasarelaSimulada.Resultado r = PasarelaSimulada.procesar(datos, YearMonth.now());
         Aviso aviso = new Aviso(codigo, r.transaccionId(), r.aprobada() ? "APROBADO" : "RECHAZADO", orden.getMonto(), r.medio(), r.pagador(), r.mensaje(), r.detalle());
         confirmarOrden(aviso);

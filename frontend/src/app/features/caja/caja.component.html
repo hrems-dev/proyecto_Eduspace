@@ -1,5 +1,5 @@
 <div class="page">
-  <app-page-header titulo="Caja" subtitulo="Elige al alumno y anota el efectivo que entrega." />
+  <app-page-header [titulo]="soloCobro ? 'Recibir pago' : 'Caja'" [subtitulo]="soloCobro ? 'Elige al alumno y registra el pago en efectivo que recibes.' : 'Elige al alumno y anota el efectivo que entrega.'" />
 
   <!-- El recibo del último pago: se imprime solo la hoja -->
   @if (recibo(); as r) {
@@ -126,6 +126,7 @@
     </section>
 
     <div class="dos">
+      @if (soloCobro) {
       <!-- Recibir pago en efectivo -->
       <section class="card" aria-labelledby="t-recibir">
         <div class="card-body">
@@ -166,6 +167,8 @@
         </div>
       </section>
 
+      }
+      @if (!soloCobro) {
       <!-- Agregar dinero a la cuenta del alumno -->
       <section class="card" aria-labelledby="t-agregar">
         <div class="card-body">
@@ -187,12 +190,13 @@
           </button>
         </div>
       </section>
+      }
     </div>
   }
 
   <div class="bloque" [style.margin-top.px]="alumno() ? 16 : 0">
     <!-- Pagos de apoderados por aprobar -->
-    @if (porAprobar().length) {
+    @if (!soloCobro && porAprobar().length) {
       <section class="card destacada" aria-labelledby="t-aprobar">
         <div class="card-body">
           <h2 id="t-aprobar" style="margin-bottom: 4px">Pagos por aprobar <span class="badge badge-violet">{{ porAprobar().length }}</span></h2>

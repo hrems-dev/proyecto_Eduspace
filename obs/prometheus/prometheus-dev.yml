@@ -9,7 +9,7 @@ scrape_configs:
       - server: "http://host.docker.internal:18761/eureka"
         refresh_interval: 10s
     relabel_configs:
-      # Reemplaza 'localhost' por 'host.docker.internal' para resolver desde el contenedor Docker
+      # Reemplaza 'localhost' por 'host.docker.internal' para resolver desde el contenedor (igual que pagatu)
       - source_labels: [__address__]
         target_label: __address__
         regex: "localhost:(.*)"
@@ -23,3 +23,75 @@ scrape_configs:
       - source_labels: [__meta_eureka_app_instance_id]
         target_label: instance
 
+
+  # Bases de datos PostgreSQL: un exporter multi-target (/probe?target=<dsn>). pg_up == 0 -> la base no responde.
+  - job_name: "eduspace-postgres"
+    scrape_interval: 15s
+    metrics_path: /probe
+    static_configs:
+      - targets: ["postgresql://eduspace:eduspace@host.docker.internal:15440/auth_db?sslmode=disable"]
+        labels: { service: "auth-ms", db: "auth_db" }
+      - targets: ["postgresql://eduspace:eduspace@host.docker.internal:15441/planificacion_db?sslmode=disable"]
+        labels: { service: "planificacion-ms", db: "planificacion_db" }
+      - targets: ["postgresql://eduspace:eduspace@host.docker.internal:15442/alumnos_db?sslmode=disable"]
+        labels: { service: "alumnos-ms", db: "alumnos_db" }
+      - targets: ["postgresql://eduspace:eduspace@host.docker.internal:15443/matricula_db?sslmode=disable"]
+        labels: { service: "matricula-ms", db: "matricula_db" }
+      - targets: ["postgresql://eduspace:eduspace@host.docker.internal:15444/asistencia_db?sslmode=disable"]
+        labels: { service: "asistencia-ms", db: "asistencia_db" }
+      - targets: ["postgresql://eduspace:eduspace@host.docker.internal:15445/calificaciones_db?sslmode=disable"]
+        labels: { service: "calificaciones-ms", db: "calificaciones_db" }
+      - targets: ["postgresql://eduspace:eduspace@host.docker.internal:15446/pago_db?sslmode=disable"]
+        labels: { service: "pago-ms", db: "pago_db" }
+      - targets: ["postgresql://eduspace:eduspace@host.docker.internal:15447/examenes_db?sslmode=disable"]
+        labels: { service: "examenes-ms", db: "examenes_db" }
+      - targets: ["postgresql://eduspace:eduspace@host.docker.internal:15448/tareas_db?sslmode=disable"]
+        labels: { service: "tareas-ms", db: "tareas_db" }
+      - targets: ["postgresql://eduspace:eduspace@host.docker.internal:15449/notificaciones_db?sslmode=disable"]
+        labels: { service: "notificaciones-ms", db: "notificaciones_db" }
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [db]
+        target_label: instance
+      - target_label: __address__
+        replacement: host.docker.internal:19187
+
+  # Salud de cada microservicio (/actuator/health) vía blackbox. Refleja también la base de datos:
+  # si la base cae, el health devuelve 503 y probe_success pasa a 0.
+  - job_name: "eduspace-health"
+    scrape_interval: 30s
+    scrape_timeout: 30s
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ["http://host.docker.internal:8090/actuator/health"]
+        labels: { application: "AUTH-MS" }
+      - targets: ["http://host.docker.internal:8091/actuator/health"]
+        labels: { application: "PLANIFICACION-MS" }
+      - targets: ["http://host.docker.internal:8092/actuator/health"]
+        labels: { application: "ALUMNOS-MS" }
+      - targets: ["http://host.docker.internal:8093/actuator/health"]
+        labels: { application: "MATRICULA-MS" }
+      - targets: ["http://host.docker.internal:8094/actuator/health"]
+        labels: { application: "ASISTENCIA-MS" }
+      - targets: ["http://host.docker.internal:8095/actuator/health"]
+        labels: { application: "CALIFICACIONES-MS" }
+      - targets: ["http://host.docker.internal:8096/actuator/health"]
+        labels: { application: "PAGO-MS" }
+      - targets: ["http://host.docker.internal:8097/actuator/health"]
+        labels: { application: "EXAMENES-MS" }
+      - targets: ["http://host.docker.internal:8098/actuator/health"]
+        labels: { application: "TAREAS-MS" }
+      - targets: ["http://host.docker.internal:8099/actuator/health"]
+        labels: { application: "NOTIFICACIONES-MS" }
+      - targets: ["http://host.docker.internal:18080/actuator/health"]
+        labels: { application: "EDUSPACE-GATEWAY" }
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: host.docker.internal:19115

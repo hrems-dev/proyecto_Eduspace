@@ -27,6 +27,11 @@ export class MatriculaPublicaService {
 
   /** Pasarela de pago de demostración: no se cobra nada. */
   /** Con Mercado Pago no se envía la tarjeta: el resumen trae la URL donde pagar. */
+  /** Cambia la forma de pago de las pensiones mientras la reserva no está pagada. */
+  cambiarPlan(referencia: string, token: string, planPago: string): Observable<{ planPago: string }> {
+    return this.http.patch<{ planPago: string }>(`${API}/${referencia}/plan`, { planPago }, { headers: new HttpHeaders({ [TOKEN]: token }) });
+  }
+
   pagar(referencia: string, token: string, tarjeta: Tarjeta | null): Observable<ResumenMatricula> {
     return this.http.post<ResumenMatricula>(`${API}/${referencia}/pagar`, { tarjeta }, { headers: new HttpHeaders({ [TOKEN]: token }) });
   }

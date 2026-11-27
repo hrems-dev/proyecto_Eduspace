@@ -52,9 +52,14 @@ public class PagoController {
     @PostMapping
     @Operation(summary = "Registrar cobro en ventanilla o presencial (CAJERO, ADMIN)")
     public ResponseEntity<PagoResponse> registrarPago(@Valid @RequestBody RegistrarPagoRequest req,
-                                                     @AuthenticationPrincipal Jwt jwt) {
+                                                     @AuthenticationPrincipal Jwt jwt,
+                                                     org.springframework.security.core.Authentication auth) {
         Long usuarioId = pe.edu.upeu.eduspace.pago.security.UsuarioActual.id(jwt);
-        return ResponseEntity.status(HttpStatus.CREATED).body(pagoService.registrarPago(req, usuarioId));
+        // El administrador que no es cajero cobra sin caja abierta (la caja es del cajero).
+        boolean esAdmin = auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        boolean esCajero = auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_CAJERO".equals(a.getAuthority()));
+        boolean sinCaja = esAdmin && !esCajero;
+        return ResponseEntity.status(HttpStatus.CREATED).body(pagoService.registrarPago(req, usuarioId, sinCaja));
     }
 
     @PostMapping("/online/mercadopago")

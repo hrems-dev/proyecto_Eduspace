@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EduSpace · Servicios y cómo ejecutarlos</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; color: #1d1d1f; background: #fafafa; }
+  h1 { margin-bottom: .25rem; }
+  .sub { color: #555; margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; background: #fff; margin-top: 1rem; }
+  th, td { border: 1px solid #ddd; padding: .5rem .6rem; text-align: left; vertical-align: top; font-size: .92rem; }
+  th { background: #f0f0f3; }
+  code, pre { font-family: ui-monospace, monospace; font-size: .85rem; }
+  pre { background: #1e1e22; color: #eaeaea; padding: .9rem; border-radius: 8px; overflow-x: auto; }
+  .btn { background: #2563eb; color: #fff; border: 0; border-radius: 8px; padding: .6rem 1.1rem; font-size: 1rem; cursor: pointer; }
+  .btn:hover { background: #1d4ed8; }
+  .btn.ok { background: #16a34a; }
+  .bar { display: flex; align-items: center; gap: 1rem; margin: 1.5rem 0 .5rem; }
+  .hint { color: #555; font-size: .9rem; }
+</style>
+</head>
+<body>
+
+<h1>EduSpace · Servicios</h1>
+<p class="sub">Puertos, bases y lo necesario para ejecutar cada microservicio.</p>
+
+<table>
+  <thead>
+    <tr><th>Servicio</th><th>Puerto</th><th>Base (DEV)</th><th>Responsable</th><th>Ejecutar</th><th>Qué necesita para funcionar</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>planificacion-ms</code></td><td>8091</td><td><code>planificacion_db</code> · 15441</td><td>Hermes</td><td><code>cd services/planificacion-ms &amp;&amp; ./mvnw spring-boot:run</code></td><td>Su base. Lo usa <code>asistencia-ms</code> para horarios.</td></tr>
+    <tr><td><code>auth-ms</code></td><td>8090</td><td><code>auth_db</code> · 15440</td><td>Hermes (infra)</td><td><code>cd services/auth-ms &amp;&amp; ./mvnw spring-boot:run</code></td><td>Su base y las claves JWT (sin claves no arranca). Emisor de tokens para todos.</td></tr>
+    <tr><td><code>alumnos-ms</code></td><td>8092</td><td><code>alumnos_db</code> · 15442</td><td>Hermes</td><td><code>cd services/alumnos-ms &amp;&amp; ./mvnw spring-boot:run</code></td><td>Su base, MinIO (documentos) y <code>auth-ms</code>.</td></tr>
+    <tr><td><code>matricula-ms</code></td><td>8093</td><td><code>matricula_db</code> · 15443</td><td>Andre</td><td><code>cd services/matricula-ms &amp;&amp; ./mvnw spring-boot:run</code></td><td>Su base y Kafka.</td></tr>
+    <tr><td><code>asistencia-ms</code></td><td>8094</td><td><code>asistencia_db</code> · 15444</td><td>Andre</td><td><code>cd services/asistencia-ms &amp;&amp; ./mvnw spring-boot:run</code></td><td>Su base y <code>planificacion-ms</code> arriba.</td></tr>
+    <tr><td><code>calificaciones-ms</code></td><td>8095</td><td><code>calificaciones_db</code> · 15445</td><td>Witmer</td><td><code>cd services/calificaciones-ms &amp;&amp; ./mvnw spring-boot:run</code></td><td>Su base y Kafka.</td></tr>
+    <tr><td><code>pago-ms</code></td><td>8096</td><td><code>pago_db</code> · 15446</td><td>Witmer</td><td><code>cd services/pago-ms &amp;&amp; ./mvnw spring-boot:run</code></td><td>Su base y Kafka.</td></tr>
+    <tr><td><code>examenes-ms</code></td><td>8097</td><td><code>examenes_db</code> · 15447</td><td>Witmer</td><td><code>cd services/examenes-ms &amp;&amp; ./mvnw spring-boot:run</code></td><td>Su base y <code>auth-ms</code>.</td></tr>
+    <tr><td><code>tareas-ms</code></td><td>8098</td><td><code>tareas_db</code> · 15448</td><td>Andre</td><td><code>cd services/tareas-ms &amp;&amp; ./mvnw spring-boot:run</code></td><td>Su base y MinIO (entregas).</td></tr>
+    <tr><td><code>notificaciones-ms</code></td><td>8099</td><td><code>notificaciones_db</code> · 15449</td><td>Hermes</td><td><code>cd services/notificaciones-ms &amp;&amp; ./mvnw spring-boot:run</code></td><td>Su base, Kafka, Mailpit y <code>alumnos-ms</code>.</td></tr>
+  </tbody>
+</table>
+
+<div class="bar">
+  <button class="btn" id="btnPreparar">Preparar</button>
+  <span class="hint">Copia los comandos de infraestructura (Kafka, MinIO, Mailpit y bases) al portapapeles. Pégalos en una terminal dentro de la carpeta del proyecto.</span>
+</div>
+
+<pre id="comandos">docker compose -f kafka/compose-dev.yml up -d
+for s in planificacion-ms alumnos-ms notificaciones-ms matricula-ms asistencia-ms tareas-ms calificaciones-ms pago-ms examenes-ms; do docker compose -f services/$s/compose-dev.yml up -d; done</pre>
+
+<script>
+  document.getElementById('btnPreparar').addEventListener('click', async function () {
+    const texto = document.getElementById('comandos').innerText;
+    const boton = this;
+    try {
+      await navigator.clipboard.writeText(texto);
+      boton.textContent = 'Copiado';
+      boton.classList.add('ok');
+    } catch (e) {
+      boton.textContent = 'No se pudo copiar';
+    }
+    setTimeout(() => { boton.textContent = 'Preparar'; boton.classList.remove('ok'); }, 2000);
+  });
+</script>
+</body>
+</html>

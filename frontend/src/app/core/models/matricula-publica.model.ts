@@ -58,7 +58,7 @@ export interface InicioMatricula {
   montoBase?: number; descuento?: number;
 }
 
-export interface Tarjeta { numero: string; titular: string; vencimiento: string; cvv: string }
+export interface Tarjeta { numero: string; titular: string; vencimiento: string; cvv: string; correo: string }
 
 export interface PensionResumen { descripcion: string; vence: string; monto: number }
 export interface ClaseResumen { dia: string; hora: string; curso: string; docente: string }

@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guía del examen V4 · eduspacePRACTICA</title>
+<style>
+body{font:16px/1.6 system-ui,Segoe UI,Roboto,sans-serif;margin:0;padding:24px;max-width:1100px;color:#1d1d1d;background:#fafafa}
+h1{margin-top:0} h2{border-bottom:2px solid #1d1d1d;padding-bottom:4px;margin-top:40px}
+pre{background:#111;color:#eee;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;line-height:1.5}
+code{background:#eee;padding:1px 4px;border-radius:4px}
+table{border-collapse:collapse;width:100%} th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f0f0f0} .nota{border-left:4px solid #2a6fb0;background:#eef5fb;padding:10px 14px;margin:12px 0}
+.aviso{border-left:4px solid #b06a00;background:#fdf5e8;padding:10px 14px;margin:12px 0}
+.critico{border-left:5px solid #b3261e;background:#fdecea;padding:10px 14px;margin:14px 0}
+.critico h3{margin-top:0;color:#8c1d18}
+.ok{border-left:4px solid #2e7d32;background:#eef7ef;padding:8px 12px;margin:8px 0}
+</style></head><body>
+<h1>Guía del examen V4: &lt;tunombre&gt;-notificacion-ms</h1>
+<p>Esta guía acompaña a <code>docs/examen/generar_examen.py</code>, que genera todo lo que pide la evaluación. Aquí están el código completo, para qué sirve cada carpeta y cada archivo, y los conceptos.</p>
+<div class="nota"><b>Cómo se usa:</b> desde la raíz del proyecto ejecuta <code>python3 docs/examen/generar_examen.py</code>, escribe tu nombre (sin tildes ni espacios) y el script crea todo. Al final muestra lo que hizo.</div>
+<div class="aviso"><b>Antes de empezar:</b> la ruta <code>/api/v1/notificaciones/**</code> ya la usa <code>notificaciones-ms</code> del grupo. El script pone la ruta del examen antes, así que el Gateway envía esas peticiones a tu servicio. Confírmalo con tu grupo y el docente.</div>
+<h2>1. Carpetas y archivos del proyecto</h2><table><tr><th>Ruta</th><th>Qué es y para qué sirve</th></tr><tr><td><code>infra/</code></td><td>Infraestructura compartida del grupo: lo que arranca antes que cualquier servicio. Nadie la usa como código de negocio.</td></tr><tr><td><code>infra/eduspace-config/</code></td><td>Config Server (puerto 18888). Sirve la configuración de cada servicio desde config-repo/.</td></tr><tr><td><code>infra/eduspace-config/config-repo/</code></td><td>Un archivo YAML por servicio y perfil (-dev / -prod). Aquí agregas &lt;tunombre&gt;-notificacion-ms-dev.yml.</td></tr><tr><td><code>infra/eduspace-eureka/</code></td><td>Eureka (puerto 18761): registro de servicios. Cada servicio se anuncia con su nombre y dirección.</td></tr><tr><td><code>infra/eduspace-gateway/</code></td><td>Gateway (puerto 18080): puerta de entrada. Enruta por Path y aplica seguridad (SecurityConfig).</td></tr><tr><td><code>infra/keycloak/</code></td><td>Servidor de identidad del grupo. El examen NO lo usa: tu servicio no lleva seguridad.</td></tr><tr><td><code>kafka/</code></td><td>Kafka (19092) y Kafka UI (18085). Compose de desarrollo. Auto-creación de topics desactivada.</td></tr><tr><td><code>obs/</code></td><td>Observabilidad: Prometheus (19090), Grafana (13000), Loki/Promtail (logs) y blackbox (salud).</td></tr><tr><td><code>obs/prometheus/prometheus-dev.yml</code></td><td>Prometheus descubre los servicios por Eureka (job eduspace-services, eureka_sd) y lee &lt;servicio&gt;/actuator/prometheus.</td></tr><tr><td><code>obs/grafana/</code></td><td>Grafana: datasources y dashboards provisionados. Datasource Prometheus con uid Prometheus.</td></tr><tr><td><code>services/</code></td><td>Un proyecto Spring Boot por servicio. Cada uno tiene su pom, su compose-dev.yml y su código.</td></tr><tr><td><code>services/&lt;tunombre&gt;-notificacion-ms/</code></td><td>Tu servicio del examen. Lo genera este script.</td></tr><tr><td><code>services/&lt;tunombre&gt;-notificacion-ms/compose-dev.yml</code></td><td>Base PostgreSQL propia del servicio (puerto 15437). Solo su base, la aplicación corre con Maven.</td></tr><tr><td><code>services/&lt;tunombre&gt;-notificacion-ms/src/main/resources/db/migration/</code></td><td>Migraciones Flyway. V1 crea la tabla notificaciones. Flyway las ejecuta una sola vez y en orden.</td></tr><tr><td><code>sql/</code></td><td>Scripts SQL de referencia del proyecto. No los necesita el examen.</td></tr><tr><td><code>tools/</code></td><td>Herramientas: pruebas de punta a punta (tools/e2e) y utilidades de presentación.</td></tr><tr><td><code>docs/</code></td><td>Documentación del proyecto. Aquí está esta guía (docs/examen/).</td></tr><tr><td><code>frontend/</code></td><td>Cliente Angular del grupo. El examen NO lo usa.</td></tr><tr><td><code>mobile/</code></td><td>Aplicación móvil del grupo. El examen NO la usa.</td></tr></table><h2>2. Conceptos</h2><table><tr><th>Concepto</th><th>Qué es y por qué se usa</th></tr><tr><td><b>Config Server</b></td><td>Entrega la configuración de cada servicio desde un repositorio central. Tu servicio pide su -dev.yml al arrancar, por eso el archivo local solo tiene el nombre y la dirección del Config Server.</td></tr><tr><td><b>Eureka</b></td><td>Registro de servicios. Cada instancia se anuncia con nombre y dirección. El Gateway (lb://) y Prometheus encuentran tu servicio por su nombre.</td></tr><tr><td><b>Gateway</b></td><td>Puerta de entrada. Primero decide a qué servicio va la petición (Path) y después si pasa sin token (permitAll).</td></tr><tr><td><b>permitAll</b></td><td>Regla de seguridad que deja pasar una ruta sin token. Va antes de anyRequest().authenticated().</td></tr><tr><td><b>Kafka y topic</b></td><td>Bus de eventos. Un topic guarda los mensajes. La llave decide la partición: misma llave, mismo orden.</td></tr><tr><td><b>Consumer group</b></td><td>Grupo de consumidores que comparten un topic. El group-id es el nombre del servicio. Stable = el consumidor está activo.</td></tr><tr><td><b>Saga</b></td><td>Varios pasos locales que pueden fallar. Si uno falla, se compensa en vez de deshacer todo. Aquí la compensación deja la fila en CANCELADA.</td></tr><tr><td><b>Compensación</b></td><td>Un paso nuevo que corrige el resultado (no es un rollback). La fila sigue existiendo para ver qué pasó.</td></tr><tr><td><b>Idempotencia</b></td><td>Repetir un mensaje no crea otra fila: existsByReferencia y la restricción UNIQUE en la base.</td></tr><tr><td><b>Flyway</b></td><td>Ejecuta scripts SQL versionados (V1__...) una sola vez. ddl-auto: validate hace que Hibernate no cambie la tabla.</td></tr><tr><td><b>Actuator y Prometheus</b></td><td>/actuator/prometheus expone las métricas. Prometheus las recolecta y Grafana las muestra.</td></tr><tr><td><b>up y el panel</b></td><td>La métrica up vale 1 si el target responde y 0 si no. El panel Stat muestra ACTIVO o CAÍDO a partir de ella.</td></tr><tr><td><b>Podman y Docker</b></td><td>Ejecutan los contenedores de PostgreSQL, Kafka, Prometheus y Grafana. Compose describe cuáles y cómo.</td></tr></table><h2>3. Archivos que genera el script (código completo)</h2><h3>services/&lt;tunombre&gt;-notificacion-ms/compose-dev.yml</h3><pre><code>name: tunombre-notificacion-dev
+
+services:
+  tunombre-postgres-notificacion-dev:
+    image: postgres:16-alpine
+    container_name: tunombre-postgres-notificacion-dev
+    environment:
+      POSTGRES_DB: pagatu_notificacion_db
+      POSTGRES_USER: pagatu
+      POSTGRES_PASSWORD: pagatu
+      TZ: America/Lima
+    ports:
+      - &quot;15437:5432&quot;
+    volumes:
+      - notificacion-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;pg_isready -U pagatu -d pagatu_notificacion_db&quot;]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  notificacion-db-data:
+</code></pre><h3>src/main/resources/db/migration/V1__crear_notificaciones.sql</h3><pre><code>CREATE TABLE notificaciones (
+    id           BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    referencia   VARCHAR(40) NOT NULL,
+    destinatario VARCHAR(120) NOT NULL,
+    canal        VARCHAR(20) NOT NULL,
+    mensaje      VARCHAR(255) NOT NULL,
+    estado       VARCHAR(20) NOT NULL,
+    creado_en    TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_notificaciones_referencia UNIQUE (referencia)
+);
+</code></pre><h3>src/main/resources/application.yml</h3><pre><code>spring:
+  application:
+    name: tunombre-notificacion-ms
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  config:
+    import: &quot;optional:configserver:http://localhost:18888&quot;
+</code></pre><h3>infra/eduspace-config/config-repo/&lt;tunombre&gt;-notificacion-ms-dev.yml</h3><pre><code>server:
+  port: 8088
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:15437/pagatu_notificacion_db
+    username: pagatu
+    password: pagatu
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: localhost:19092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+    consumer:
+      group-id: tunombre-notificacion-ms
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+        spring.json.value.default.type: pe.edu.upeu.tunombre.notificacion.event.NotificacionEvento
+        spring.json.trusted.packages: pe.edu.upeu.tunombre.notificacion.event
+        spring.json.use.type.headers: false
+
+app:
+  kafka:
+    topic:
+      eventos: notificacion-eventos
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:18761/eureka/
+  instance:
+    hostname: localhost
+    instance-id: ${spring.application.name}:${server.port}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+</code></pre><h3>infra/eduspace-config/config-repo/eduspace-gateway-dev.yml (ruta que agrega)</h3><pre><code>            - id: tunombre-notificacion-ms-route
+              uri: lb://tunombre-notificacion-ms
+              predicates:
+                - Path=/api/v1/notificaciones/**
+</code></pre><h3>SecurityConfig.java (regla que agrega)</h3><pre><code>                auth.requestMatchers(HttpMethod.GET, &quot;/api/v1/notificaciones&quot;).permitAll();   // examen V4: GET de tunombre-notificacion-ms sin token
+</code></pre><h3>entity/Notificacion.java</h3><pre><code>package pe.edu.upeu.tunombre.notificacion.entity;
+
+import jakarta.persistence.*;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = &quot;notificaciones&quot;)
+public class Notificacion {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, length = 40, unique = true)
+    private String referencia;
+
+    @Column(nullable = false, length = 120)
+    private String destinatario;
+
+    @Column(nullable = false, length = 20)
+    private String canal;
+
+    @Column(nullable = false, length = 255)
+    private String mensaje;
+
+    @Column(nullable = false, length = 20)
+    private String estado;
+
+    @Column(name = &quot;creado_en&quot;, nullable = false, insertable = false, updatable = false)
+    private LocalDateTime creadoEn;
+
+    public Notificacion() {}
+
+    public Notificacion(String referencia, String destinatario, String canal, String mensaje, String estado) {
+        this.referencia = referencia;
+        this.destinatario = destinatario;
+        this.canal = canal;
+        this.mensaje = mensaje;
+        this.estado = estado;
+    }
+
+    public Long getId() { return id; }
+    public String getReferencia() { return referencia; }
+    public String getDestinatario() { return destinatario; }
+    public String getCanal() { return canal; }
+    public String getMensaje() { return mensaje; }
+    public String getEstado() { return estado; }
+    public LocalDateTime getCreadoEn() { return creadoEn; }
+
+    public void setEstado(String estado) { this.estado = estado; }
+}
+</code></pre><h3>repository/NotificacionRepository.java</h3><pre><code>package pe.edu.upeu.tunombre.notificacion.repository;
+
+import pe.edu.upeu.tunombre.notificacion.entity.Notificacion;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+
+public interface NotificacionRepository extends JpaRepository&lt;Notificacion, Long&gt; {
+    Optional&lt;Notificacion&gt; findByReferencia(String referencia);
+    boolean existsByReferencia(String referencia);
+}
+</code></pre><h3>dto/NotificacionRequest.java</h3><pre><code>package pe.edu.upeu.tunombre.notificacion.dto;
+
+import jakarta.validation.constraints.NotBlank;
+
+public record NotificacionRequest(
+        @NotBlank String referencia,
+        @NotBlank String destinatario,
+        @NotBlank String canal,
+        @NotBlank String mensaje) {
+}
+</code></pre><h3>event/NotificacionEvento.java</h3><pre><code>package pe.edu.upeu.tunombre.notificacion.event;
+
+public record NotificacionEvento(
+        String tipo,
+        String referencia,
+        String destinatario,
+        String canal,
+        String mensaje) {
+
+    public static final String SOLICITADA = &quot;notificacion.solicitada&quot;;
+    public static final String ENVIADA    = &quot;notificacion.enviada&quot;;
+    public static final String FALLIDA    = &quot;notificacion.fallida&quot;;
+}
+</code></pre><h3>messaging/NotificacionProductor.java</h3><pre><code>package pe.edu.upeu.tunombre.notificacion.messaging;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Component;
+import pe.edu.upeu.tunombre.notificacion.event.NotificacionEvento;
+
+@Component
+public class NotificacionProductor {
+
+    private final KafkaTemplate&lt;String, NotificacionEvento&gt; kafka;
+    private final String topic;
+
+    public NotificacionProductor(KafkaTemplate&lt;String, NotificacionEvento&gt; kafka,
+                                 @Value(&quot;${app.kafka.topic.eventos}&quot;) String topic) {
+        this.kafka = kafka;
+        this.topic = topic;
+    }
+
+    public void publicar(NotificacionEvento evento) {
+        // La llave es la referencia: todos los eventos de una notificación caen en la misma partición.
+        kafka.send(topic, evento.referencia(), evento).join();
+    }
+}
+</code></pre><h3>service/NotificacionService.java</h3><pre><code>package pe.edu.upeu.tunombre.notificacion.service;
+
+import org.springframework.stereotype.Service;
+import pe.edu.upeu.tunombre.notificacion.dto.NotificacionRequest;
+import pe.edu.upeu.tunombre.notificacion.event.NotificacionEvento;
+import pe.edu.upeu.tunombre.notificacion.messaging.NotificacionProductor;
+
+@Service
+public class NotificacionService {
+
+    private final NotificacionProductor productor;
+
+    public NotificacionService(NotificacionProductor productor) {
+        this.productor = productor;
+    }
+
+    // El POST no guarda nada: solo publica la solicitud en Kafka.
+    public void solicitar(NotificacionRequest req) {
+        productor.publicar(new NotificacionEvento(
+                NotificacionEvento.SOLICITADA,
+                req.referencia(),
+                req.destinatario(),
+                req.canal(),
+                req.mensaje()));
+    }
+}
+</code></pre><h3>controller/NotificacionController.java</h3><pre><code>package pe.edu.upeu.tunombre.notificacion.controller;
+
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import pe.edu.upeu.tunombre.notificacion.dto.NotificacionRequest;
+import pe.edu.upeu.tunombre.notificacion.entity.Notificacion;
+import pe.edu.upeu.tunombre.notificacion.repository.NotificacionRepository;
+import pe.edu.upeu.tunombre.notificacion.service.NotificacionService;
+import java.util.List;
+
+@RestController
+@RequestMapping(&quot;/api/v1/notificaciones&quot;)
+public class NotificacionController {
+
+    private final NotificacionService service;
+    private final NotificacionRepository repo;
+
+    public NotificacionController(NotificacionService service, NotificacionRepository repo) {
+        this.service = service;
+        this.repo = repo;
+    }
+
+    @PostMapping
+    public ResponseEntity&lt;Void&gt; crear(@Valid @RequestBody NotificacionRequest req) {
+        service.solicitar(req);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).build();
+    }
+
+    @GetMapping
+    public List&lt;Notificacion&gt; listar() {
+        return repo.findAll();
+    }
+}
+</code></pre><h3>messaging/NotificacionConsumidor.java</h3><pre><code>package pe.edu.upeu.tunombre.notificacion.messaging;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+import pe.edu.upeu.tunombre.notificacion.entity.Notificacion;
+import pe.edu.upeu.tunombre.notificacion.event.NotificacionEvento;
+import pe.edu.upeu.tunombre.notificacion.repository.NotificacionRepository;
+
+@Component
+public class NotificacionConsumidor {
+
+    private static final Logger log = LoggerFactory.getLogger(NotificacionConsumidor.class);
+    private static final String DISPARADOR_FALLO = &quot;INVALIDO&quot;;
+
+    private final NotificacionRepository repo;
+    private final NotificacionProductor productor;
+
+    public NotificacionConsumidor(NotificacionRepository repo, NotificacionProductor productor) {
+        this.repo = repo;
+        this.productor = productor;
+    }
+
+    @KafkaListener(topics = &quot;${app.kafka.topic.eventos}&quot;, groupId = &quot;tunombre-notificacion-ms&quot;)
+    @Transactional
+    public void on(NotificacionEvento evento) {
+
+        // 1. Ignorar los eventos de salida. Solo se procesa notificacion.solicitada.
+        if (!NotificacionEvento.SOLICITADA.equals(evento.tipo())) {
+            return;
+        }
+
+        // 2. Idempotencia: si la referencia ya existe, no se hace nada.
+        if (repo.existsByReferencia(evento.referencia())) {
+            log.info(&quot;Referencia {} ya existe, se omite&quot;, evento.referencia());
+            return;
+        }
+
+        // 3. Registrar en PENDIENTE. saveAndFlush fuerza el INSERT ahora.
+        try {
+            repo.saveAndFlush(new Notificacion(
+                    evento.referencia(), evento.destinatario(),
+                    evento.canal(), evento.mensaje(), &quot;PENDIENTE&quot;));
+        } catch (DataIntegrityViolationException e) {
+            log.info(&quot;Referencia {} duplicada por concurrencia, se omite&quot;, evento.referencia());
+            return;
+        }
+
+        // 4. Decidir el resultado (destinatario exactamente INVALIDO = compensación).
+        boolean falla = DISPARADOR_FALLO.equals(evento.destinatario());
+        String estadoFinal = falla ? &quot;CANCELADA&quot; : &quot;ENVIADA&quot;;
+        String tipoSalida = falla ? NotificacionEvento.FALLIDA : NotificacionEvento.ENVIADA;
+
+        // 5. Llevar la fila al estado final.
+        Notificacion n = repo.findByReferencia(evento.referencia()).orElseThrow();
+        n.setEstado(estadoFinal);
+        repo.save(n);
+
+        // 6. Publicar el evento de salida.
+        productor.publicar(new NotificacionEvento(
+                tipoSalida,
+                evento.referencia(),
+                evento.destinatario(),
+                evento.canal(),
+                evento.mensaje()));
+
+        log.info(&quot;Referencia {} queda en {}&quot;, evento.referencia(), estadoFinal);
+    }
+}
+</code></pre><h2>4. Pruebas (orden de la evaluación)</h2>
+<ol>
+<li><b>POST válido (202):</b> <code>curl -i -X POST http://localhost:8088/api/v1/notificaciones -H "Content-Type: application/json" -d '{"referencia":"NOT-001","destinatario":"ana@correo.com","canal":"EMAIL","mensaje":"Tu pedido salió"}'</code></li>
+<li><b>Caso feliz (ENVIADA):</b> <code>podman exec -it &lt;tunombre&gt;-postgres-notificacion-dev psql -U pagatu -d pagatu_notificacion_db -c "SELECT id, referencia, destinatario, estado FROM notificaciones ORDER BY id;"</code></li>
+<li><b>Idempotencia:</b> en Kafka UI, topic notificacion-eventos, Produce message con Key NOT-001 y el mismo JSON. Luego: <code>SELECT referencia, COUNT(*) FROM notificaciones GROUP BY referencia;</code> debe dar 1.</li>
+<li><b>Compensación (CANCELADA):</b> mismo POST con referencia NOT-002 y destinatario INVALIDO. En Kafka UI debe aparecer notificacion.fallida.</li>
+<li><b>GET por el Gateway (200 sin token):</b> <code>curl -i http://localhost:18080/api/v1/notificaciones</code></li>
+<li><b>Prometheus (target UP):</b> <a href="http://localhost:19090/targets">localhost:19090/targets</a>. Tu servicio debe aparecer UP, descubierto por Eureka.</li>
+<li><b>Grafana (ACTIVO / CAÍDO):</b> panel Stat con la consulta <code>max(up{application=~"(?i)&lt;tunombre&gt;-notificacion-ms"}) or vector(0)</code>, value mappings 1 = ACTIVO (verde) y 0 = CAÍDO (rojo). Apaga el servicio (hasta 2 min) y vuelve a encenderlo.</li>
+</ol>
+<h2>4b. Puntos críticos (los que el docente califica en vivo)</h2>
+<div class="aviso">Estos son los pasos en rojo del diagrama de la evaluación. Si uno falla, vale 0. Antes de la evaluación, confirma cada uno con el comando indicado.</div>
+
+<div class="critico"><h3>A. Arranque UP (Eureka)</h3>
+<p><b>Qué puede fallar:</b> Postgres apagado, migración con nombre incorrecto, Config Server sin responder, o el servicio arranca sin el perfil <code>dev</code> y no encuentra la base.</p>
+<p><b>Confirmar:</b></p>
+<pre><code>curl -s http://localhost:8088/actuator/health            # debe responder {"status":"UP"}
+curl -s -H "Accept: application/json" http://localhost:18761/eureka/apps/&lt;TUNOMBRE&gt;-NOTIFICACION-MS   # status UP
+curl -s http://localhost:18888/&lt;tunombre&gt;-notificacion-ms/dev   # la config central debe devolver propiedades</code></pre>
+<p><b>Dónde ver el log:</b> en la terminal donde corre <code>./mvnw spring-boot:run</code>. Busca la línea <code>Started ...Application</code>. Para Eureka busca <code>registration status: 204</code>. Si aparece <code>APPLICATION FAILED TO START</code>, lee la línea <code>Caused by:</code> que sigue.</p>
+<p><b>Éxito:</b> health UP, instancia UP en Eureka y <code>Started</code> en el log.</p></div>
+
+<div class="critico"><h3>B. Ruta del Gateway (permitAll)</h3>
+<p><b>Qué puede fallar:</b> la ruta no existe, quedó después de <code>notificaciones-route</code>, o falta el permitAll del GET. Responde 401, 403 o 404.</p>
+<p><b>Confirmar:</b></p>
+<pre><code>curl -i http://localhost:18080/api/v1/notificaciones     # 200 OK sin token
+grep -n "notificacion-route" infra/eduspace-config/config-repo/eduspace-gateway-dev.yml   # debe aparecer ANTES de notificaciones-route
+grep -n 'api/v1/notificaciones' infra/eduspace-gateway/src/main/java/pe/edu/upeu/eduspace/gateway/config/SecurityConfig.java</code></pre>
+<p><b>Dónde ver el log:</b> la terminal del Gateway. Si cambiaste el YAML, reinicia el Gateway: la configuración se lee al arrancar.</p>
+<p><b>Éxito:</b> 200 OK sin token.</p></div>
+
+<div class="critico"><h3>C. Topic y grupo Stable (Kafka)</h3>
+<p><b>Qué puede fallar:</b> el topic no existe (Kafka de este entorno no lo crea solo), o el group-id no coincide con el nombre del servicio, y el grupo no llega a Stable.</p>
+<p><b>Confirmar:</b></p>
+<pre><code>podman exec eduspace-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+podman exec eduspace-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group &lt;tunombre&gt;-notificacion-ms</code></pre>
+<p><b>Dónde ver el log:</b> en Kafka UI (<a href="http://localhost:18085">localhost:18085</a>), pestaña <b>Consumers</b>, grupo <code>&lt;tunombre&gt;-notificacion-ms</code>, estado <b>Stable</b>. En el log del servicio, busca <code>partitions assigned</code>.</p>
+<p><b>Éxito:</b> <code>notificacion-eventos</code> aparece en la lista y el grupo está Stable.</p></div>
+
+<div class="critico"><h3>D. Pruebas del POST (202 y saga)</h3>
+<p><b>Qué puede fallar:</b> el POST responde 500 (Kafka apagado o topic inexistente), o la fila no llega a ENVIADA/CANCELADA.</p>
+<p><b>Confirmar:</b></p>
+<pre><code>curl -i -X POST http://localhost:8088/api/v1/notificaciones -H "Content-Type: application/json" -d '{"referencia":"NOT-001","destinatario":"ana@correo.com","canal":"EMAIL","mensaje":"Tu pedido salió"}'
+# espera 2 segundos y consulta:
+podman exec -it &lt;tunombre&gt;-postgres-notificacion-dev psql -U pagatu -d pagatu_notificacion_db -c "SELECT referencia, destinatario, estado FROM notificaciones;"</code></pre>
+<p><b>Dónde ver el log:</b> en la terminal del servicio. El consumidor escribe <code>Referencia NOT-001 queda en ENVIADA</code>, o <code>Referencia NOT-001 ya existe, se omite</code> si repites la referencia. Para NOT-002 con INVALIDO debe escribir <code>queda en CANCELADA</code>.</p>
+<p><b>Éxito:</b> 202, NOT-001 en ENVIADA, NOT-002 en CANCELADA, y en Kafka UI aparecen <code>notificacion.enviada</code> y <code>notificacion.fallida</code>.</p></div>
+
+<div class="critico"><h3>E. Prometheus (target UP)</h3>
+<p><b>Qué puede fallar:</b> Prometheus no ve el servicio porque Eureka no lo tiene, o la configuración todavía usa la IP fija.</p>
+<p><b>Confirmar:</b></p>
+<pre><code>curl -s "http://localhost:19090/api/v1/query?query=up{application=~"(?i)&lt;tunombre&gt;-notificacion-ms"}"    # value 1
+curl -s http://localhost:19090/api/v1/status/config | grep -c 192.168.1.27     # debe ser 0</code></pre>
+<p><b>Dónde ver:</b> <a href="http://localhost:19090/targets">localhost:19090/targets</a>, job <code>eduspace-services</code>, tu servicio en UP.</p>
+<p><b>Éxito:</b> la consulta devuelve 1 y el target aparece UP.</p></div>
+
+<div class="critico"><h3>F. Grafana (ACTIVO / CAÍDO)</h3>
+<p><b>Qué puede fallar:</b> la consulta no coincide, el mapeo está al revés, o el dashboard no carga (SELinux o un volumen de Grafana viejo).</p>
+<p><b>Confirmar:</b> en Grafana crea un panel Stat con la fuente Prometheus y la consulta <code>max(up{application=~"(?i)&lt;tunombre&gt;-notificacion-ms"}) or vector(0)</code>. Value mappings: <code>1</code> = ACTIVO (verde), <code>0</code> = CAÍDO (rojo).</p>
+<p><b>Dónde ver:</b> en el panel, con el rango de tiempo de <i>Last 5 minutes</i> para no ver datos viejos. Apaga el servicio con Ctrl+C: debe pasar a CAÍDO en hasta 2 minutos.</p>
+<p><b>Éxito:</b> verde con el servicio arriba, rojo al apagarlo, verde otra vez al encenderlo.</p></div>
+
+<h3>Antes de la evaluación</h3>
+<div class="ok">Corre la lista completa en este orden: infraestructura (Config, Eureka, Gateway, Kafka, Prometheus, Grafana) → tu base → el servicio → topic → POST → Prometheus → Grafana.</div>
+
+<h2>5. Puntaje</h2>
+<table><tr><th>Ítem</th><th>Puntos</th></tr>
+<tr><td>Base de datos y migración</td><td>1</td></tr>
+<tr><td>Configuración central y Eureka</td><td>1</td></tr>
+<tr><td>Ruta del Gateway y permitAll</td><td>1</td></tr>
+<tr><td>Configuración de Kafka y grupo Stable</td><td>3</td></tr>
+<tr><td>Topic y mensaje notificacion.solicitada</td><td>2</td></tr>
+<tr><td>Camino feliz (ENVIADA)</td><td>2</td></tr>
+<tr><td>Idempotencia (una sola fila)</td><td>1</td></tr>
+<tr><td>Compensación (CANCELADA y notificacion.fallida)</td><td>3</td></tr>
+<tr><td>Target UP en Prometheus</td><td>1</td></tr>
+<tr><td>Consulta del panel</td><td>2</td></tr>
+<tr><td>Mapeo ACTIVO / CAÍDO</td><td>1</td></tr>
+<tr><td>Apagar: CAÍDO</td><td>1</td></tr>
+<tr><td>Encender: ACTIVO</td><td>1</td></tr>
+<tr><th>Total</th><th>20</th></tr></table>
+<h2>6. Cómo explicar tu trabajo en la evaluación (para estudiar)</h2>
+<div class="aviso">Esta sección es para que <b>entiendas</b> cada parte de tu código y puedas explicarla con tus palabras. Si no entiendes una respuesta, vuelve a la sección de código correspondiente y léela línea por línea antes de la evaluación.</div>
+
+<h3>6.1 Regla de oro al explicar</h3>
+<ul>
+<li>Di <b>qué</b> hace la pieza, <b>por qué</b> existe y <b>qué pasa si falla</b>. Esas tres cosas muestran dominio.</li>
+<li>Señala el archivo y la línea mientras hablas. Por ejemplo: "esta anotación en el consumidor es la que conecta con Kafka".</li>
+<li>Si no sabes algo, dilo y explica cómo lo comprobarías: "no lo sé de memoria, pero lo confirmo con este comando y este log".</li>
+</ul>
+
+<h3>6.2 Preguntas probables y respuestas modelo</h3>
+
+<div class="critico"><h3>¿Por qué el POST responde 202 y no 201?</h3>
+<p><b>Respuesta modelo:</b> "201 significa que el recurso ya se creó. Aquí el POST no guarda nada: solo publica la solicitud en Kafka. El procesamiento es asíncrono, así que respondo 202 Accepted, que significa recibido y en proceso. El resultado final (ENVIADA o CANCELADA) se consulta después con el GET."</p>
+<p><b>Dónde está:</b> <code>NotificacionController.crear</code> devuelve <code>ResponseEntity.status(HttpStatus.ACCEPTED)</code>.</p></div>
+
+<div class="critico"><h3>¿Por qué la llave del mensaje es la referencia?</h3>
+<p><b>Respuesta modelo:</b> "Kafka manda los mensajes con la misma llave a la misma partición, y dentro de una partición el orden se conserva. Usando la referencia como llave, todos los eventos de una misma notificación (solicitada, enviada o fallida) llegan en orden."</p>
+<p><b>Dónde está:</b> <code>NotificacionProductor.publicar</code>: <code>kafka.send(topic, evento.referencia(), evento)</code>.</p></div>
+
+<div class="critico"><h3>¿Qué pasa si Kafka se cae cuando llega el POST?</h3>
+<p><b>Respuesta modelo:</b> "El productor espera la confirmación de Kafka con <code>.join()</code>. Si Kafka no responde, la excepción sale y el POST responde error (500), en vez de decir 202 y perder el mensaje. Así el cliente sabe que hay que reintentar. El servicio no se cae: solo falla esa petición."</p>
+<p><b>Dónde está:</b> la línea <code>kafka.send(...).join()</code> en <code>NotificacionProductor</code>.</p></div>
+
+<div class="critico"><h3>¿Qué es la idempotencia y dónde la implementaste?</h3>
+<p><b>Respuesta modelo:</b> "Idempotencia significa que repetir la misma operación no cambia el resultado. Si llega dos veces <code>notificacion.solicitada</code> con la misma referencia, solo queda una fila. Lo hago con dos defensas: primero <code>existsByReferencia</code> antes de insertar, y si dos mensajes llegan a la vez, la restricción UNIQUE de la base rechaza la segunda fila. Esa excepción la capturo y la trato como duplicado."</p>
+<p><b>Dónde está:</b> <code>NotificacionConsumidor.on</code> (paso 2 y el <code>try</code> de <code>saveAndFlush</code>), y <code>V1__crear_notificaciones.sql</code> (la línea <code>CONSTRAINT uk_notificaciones_referencia UNIQUE</code>).</p></div>
+
+<div class="critico"><h3>¿Por qué usaste saveAndFlush?</h3>
+<p><b>Respuesta modelo:</b> "<code>save</code> puede esperar al final de la transacción para escribir en la base. Con <code>saveAndFlush</code> el INSERT se ejecuta en ese momento. Así, si la restricción UNIQUE falla, la excepción salta dentro del <code>try</code> y puedo manejar el duplicado en ese mismo punto."</p></div>
+
+<div class="critico"><h3>¿Qué es una compensación y en qué se diferencia de un rollback?</h3>
+<p><b>Respuesta modelo:</b> "Un rollback deshace una transacción: la fila desaparece como si nunca hubiera existido. Una compensación es un paso nuevo que corrige el resultado. Aquí, si el destinatario es INVALIDO, la fila pasa a CANCELADA y publico <code>notificacion.fallida</code>. La fila se conserva para que se vea qué pasó y el servicio sigue funcionando."</p></div>
+
+<div class="critico"><h3>¿Por qué el consumidor ignora sus propios eventos?</h3>
+<p><b>Respuesta modelo:</b> "El consumidor escucha el mismo topic donde publica. Si no filtrara, procesaría sus propias salidas (enviada y fallida) y entraría en un bucle. Por eso solo procesa <code>notificacion.solicitada</code> y sale sin hacer nada con los demás."</p>
+<p><b>Dónde está:</b> el primer <code>if</code> de <code>on(...)</code>.</p></div>
+
+<div class="critico"><h3>¿Qué hace @Transactional aquí? ¿Hay algún riesgo?</h3>
+<p><b>Respuesta modelo:</b> "<code>@Transactional</code> hace que la escritura en la base (PENDIENTE, luego ENVIADA o CANCELADA) ocurra en una sola transacción, así no queda una fila a medias. Un riesgo honesto: el envío a Kafka no forma parte de la transacción de la base. Si la base confirma y luego Kafka falla, el evento de salida se pierde. Una solución profesional sería el patrón outbox, que no implementé porque la evaluación no lo pide."</p></div>
+
+<div class="critico"><h3>¿Qué es el group-id y por qué es el nombre del servicio?</h3>
+<p><b>Respuesta modelo:</b> "El group-id identifica al grupo de consumidores. Kafka reparte las particiones entre los miembros de un mismo grupo y guarda hasta dónde leyó cada grupo. Lo pongo igual al nombre del servicio para que el grupo se vea en Kafka UI con ese nombre y se pueda comprobar que está Stable."</p>
+<p><b>Dónde está:</b> <code>groupId</code> de <code>@KafkaListener</code> y <code>spring.kafka.consumer.group-id</code> en el archivo del Config Server.</p></div>
+
+<div class="critico"><h3>¿Qué hace auto-offset-reset: earliest?</h3>
+<p><b>Respuesta modelo:</b> "Si el grupo es nuevo y no tiene posición guardada, empieza desde el primer mensaje del topic. Así, si el servicio arranca después de que se publicaron eventos, igual los procesa."</p></div>
+
+<div class="critico"><h3>¿Para qué sirve ErrorHandlingDeserializer?</h3>
+<p><b>Respuesta modelo:</b> "Si llega un mensaje con formato incorrecto, el deserializador normal lanzaría una excepción y el consumidor se detendría. Con ErrorHandlingDeserializer, el mensaje malo se descarta de forma controlada y el consumidor sigue con los siguientes."</p></div>
+
+<div class="critico"><h3>¿Qué hace ddl-auto: validate y por qué Flyway?</h3>
+<p><b>Respuesta modelo:</b> "Flyway crea y cambia la base con scripts versionados (V1, V2...), y se ejecutan una sola vez y en orden. Con <code>ddl-auto: validate</code>, Hibernate no toca la tabla: solo verifica que la entidad coincida con lo que creó Flyway. Si no coinciden, el servicio no arranca, y eso es bueno porque detecta el error al inicio."</p></div>
+
+<div class="critico"><h3>¿Cómo se registra tu servicio en Eureka y por qué lo necesitas?</h3>
+<p><b>Respuesta modelo:</b> "Al arrancar, el cliente de Eureka se registra con su nombre y dirección, y envía un latido cada 30 segundos. El Gateway usa <code>lb://</code> para buscar el servicio por nombre en Eureka, y Prometheus también lo descubre por Eureka. Si el servicio se apaga, deja de enviar latidos y Eureka lo quita del registro: puede tardar hasta 2 minutos."</p></div>
+
+<div class="critico"><h3>¿Qué es el Config Server y qué es lo que guarda para tu servicio?</h3>
+<p><b>Respuesta modelo:</b> "Es un servidor que entrega la configuración desde un repositorio central. Mi servicio tiene en su <code>application.yml</code> solo el nombre, el perfil <code>dev</code> y la dirección del Config Server. La base, Kafka, Eureka y Actuator están en <code>&lt;tunombre&gt;-notificacion-ms-dev.yml</code>. Así puedo cambiar la configuración sin recompilar."</p></div>
+
+<div class="critico"><h3>¿Por qué el perfil dev?</h3>
+<p><b>Respuesta modelo:</b> "El Config Server busca la configuración por nombre y perfil. Mi archivo se llama <code>-dev.yml</code>, así que el servicio tiene que pedir el perfil <code>dev</code>. Si no lo activo, el servicio no recibe la base de datos y no arranca. Por eso está <code>spring.profiles.active</code> en el archivo local."</p></div>
+
+<div class="critico"><h3>¿Cómo funciona la ruta del Gateway y para qué sirve permitAll?</h3>
+<p><b>Respuesta modelo:</b> "La ruta decide a qué servicio va la petición por el patrón de la URL: <code>Path=/api/v1/notificaciones/**</code> va a <code>lb://&lt;servicio&gt;</code>. Después, la seguridad decide si pasa sin token. Las reglas se evalúan en orden: por eso la regla <code>permitAll</code> del GET va antes de <code>anyRequest().authenticated()</code>. Si estuviera después, la regla general la bloquearía."</p></div>
+
+<div class="critico"><h3>¿Por qué el orden de las rutas importa?</h3>
+<p><b>Respuesta modelo:</b> "El Gateway toma la primera ruta que coincide. Si la ruta de <code>notificaciones-ms</code> del grupo está antes, mis peticiones llegarían a ese servicio. Por eso mi ruta va antes, y lo digo como decisión que confirmé con el grupo."</p></div>
+
+<div class="critico"><h3>¿Cómo sabe Prometheus que tu servicio existe?</h3>
+<p><b>Respuesta modelo:</b> "Con <code>eureka_sd_configs</code>. Prometheus pide a Eureka la lista de servicios y raspa <code>/actuator/prometheus</code> de cada uno. La etiqueta <code>application</code> toma el nombre que tiene el servicio en Eureka. La métrica <code>up</code> vale 1 si el target responde y 0 si no."</p></div>
+
+<div class="critico"><h3>¿Por qué la consulta del panel tiene (?i) y or vector(0)?</h3>
+<p><b>Respuesta modelo:</b> "Eureka guarda el nombre en mayúsculas, así que <code>(?i)</code> hace la comparación sin distinguir mayúsculas. <code>max(...)</code> toma el valor del servicio. Y <code>or vector(0)</code> devuelve 0 cuando la serie desaparece: sin eso, al apagar el servicio el panel quedaría en 'No data' y no marcaría CAÍDO."</p></div>
+
+<div class="critico"><h3>¿Qué significan ACTIVO y CAÍDO, y por qué tarda en cambiar?</h3>
+<p><b>Respuesta modelo:</b> "El panel muestra 1 como ACTIVO (verde) y 0 como CAÍDO (rojo), con value mappings. Al apagar el servicio, Prometheus lo ve caído en el siguiente raspado, pero Eureka conserva la instancia un rato antes de quitarla. Por eso el cambio puede tardar hasta 2 minutos, y no es un fallo."</p></div>
+
+<h3>6.3 Cómo demostrar el dominio (guion de 10 minutos)</h3>
+<ol>
+<li><b>Infraestructura (1 min):</b> muestra <code>podman ps</code> y Eureka. Di qué hace cada una: Config, Eureka, Gateway, Kafka, Prometheus, Grafana.</li>
+<li><b>Configuración (2 min):</b> abre <code>&lt;tunombre&gt;-notificacion-ms-dev.yml</code>. Explica la base, Kafka, el perfil y Eureka.</li>
+<li><b>Código (3 min):</b> abre el productor y el consumidor. Explica el flujo: POST, 202, topic, consumidor, PENDIENTE, ENVIADA o CANCELADA.</li>
+<li><b>Pruebas (3 min):</b> POST NOT-001, consulta de la tabla, Kafka UI con los dos eventos. Luego INVALIDO y la compensación.</li>
+<li><b>Caída (1 min):</b> apaga el servicio con Ctrl+C y muestra el panel en CAÍDO. Explica por qué puede tardar.</li>
+</ol>
+
+<h3>6.4 Frases que dan confianza</h3>
+<ul>
+<li>"Lo compruebo así: ..." (y muestras el comando o el log).</li>
+<li>"La decisión la tomé porque ... y el riesgo es ..." (muestra que conoces las consecuencias).</li>
+<li>"Eso no lo cubre la evaluación, pero en un sistema real haría ..." (muestra criterio sin salirte del tema).</li>
+</ul>
+
+<h3>6.5 Errores que hay que evitar</h3>
+<ul>
+<li>Decir "el POST guarda la notificación": no la guarda, solo publica.</li>
+<li>Decir "rollback" para la compensación: son cosas distintas.</li>
+<li>Responder de memoria un valor de configuración sin mirar el archivo.</li>
+<li>Decir que Kafka crea el topic solo: en este entorno no lo crea.</li>
+</ul>
+
+</body></html>

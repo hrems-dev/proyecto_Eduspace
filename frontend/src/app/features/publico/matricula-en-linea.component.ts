@@ -194,7 +194,7 @@ const documentoValido = (control: AbstractControl): ValidationErrors | null => {
                   <strong id="mel-planes-t">Forma de pago de las pensiones</strong>
                   <div class="mel-planes-lista" role="radiogroup" aria-labelledby="mel-planes-t">
                     @for (p of planes(); track p.id) {
-                      <button type="button" role="radio" class="mel-plan" [class.sel]="planElegido() === p.id" [attr.aria-checked]="planElegido() === p.id" [disabled]="!!inicio()" (click)="planElegido.set(p.id)">
+                      <button type="button" role="radio" class="mel-plan" [class.sel]="planElegido() === p.id" [attr.aria-checked]="planElegido() === p.id" [disabled]="pagando()" (click)="elegirPlan(p.id)">
                         <b>{{ p.etiqueta }}</b>
                         <small>{{ p.ayuda }}</small>
                         @if (p.resumen; as r) { <small>{{ r.cuotas }} {{ r.cuotas === 1 ? 'cuota' : 'cuotas' }} de S/ {{ r.cuota | number: '1.2-2' }}</small> }
@@ -424,6 +424,7 @@ const documentoValido = (control: AbstractControl): ValidationErrors | null => {
           <div class="pub-campo"><label for="t-num">Número de tarjeta</label>
             <input id="t-num" class="pub-input" formControlName="numero" inputmode="numeric" autocomplete="cc-number" placeholder="0000 0000 0000 0000" maxlength="23" (input)="formatearNumero($any($event.target))" /></div>
           <div class="pub-campo"><label for="t-tit">Nombre del titular</label><input id="t-tit" class="pub-input" formControlName="titular" autocomplete="cc-name" /></div>
+          <div class="pub-campo"><label for="t-mail">Correo para el comprobante</label><input id="t-mail" type="email" class="pub-input" formControlName="correo" autocomplete="email" placeholder="nombre@correo.com" /></div>
           <div class="mel-fila">
             <div class="pub-campo"><label for="t-ven">Vencimiento</label><input id="t-ven" class="pub-input" formControlName="vencimiento" inputmode="numeric" autocomplete="cc-exp" placeholder="MM/AA" maxlength="5" (input)="formatearVencimiento($any($event.target))" /></div>
             <div class="pub-campo"><label for="t-cvv">CVV</label><input id="t-cvv" type="password" class="pub-input" formControlName="cvv" inputmode="numeric" autocomplete="cc-csc" maxlength="4" /></div>
@@ -604,7 +605,7 @@ export class MatriculaEnLineaComponent implements OnInit {
     }),
     sitio: ''
   });
-  protected readonly tarjeta = this.fb.nonNullable.group({ numero: ['', Validators.required], titular: ['', Validators.required], vencimiento: ['', Validators.required], cvv: ['', Validators.required] });
+  protected readonly tarjeta = this.fb.nonNullable.group({ numero: ['', Validators.required], titular: ['', Validators.required], vencimiento: ['', Validators.required], cvv: ['', Validators.required], correo: ['', [Validators.required, Validators.email]] });
 
   protected get f() { return this.form.controls; }
   protected readonly indice = computed(() => this.pasos.findIndex(p => p.id === this.paso()));
@@ -763,7 +764,7 @@ export class MatriculaEnLineaComponent implements OnInit {
       next: i => {
         this.trabajando.set(false);
         this.inicio.set(i);
-        try { sessionStorage.setItem(CLAVE, JSON.stringify({ referencia: i.referencia, token: i.token })); } catch { /* sin almacenamiento: no se puede retomar */ }
+        try { sessionStorage.setItem(CLAVE, JSON.stringify({ referencia: i.referencia, token: i.token, vencePago: i.vencePago })); } catch { /* sin almacenamiento: no se puede retomar */ }
         // Con descuento por hermano no se paga todavía: la secretaría confirma el parentesco y deja la matrícula lista para pagar
         if (this.conHermano()) this.terminarPedidoHermano(i);
         else this.abrirPago();
@@ -787,9 +788,20 @@ export class MatriculaEnLineaComponent implements OnInit {
   }
 
   private abrirPago(): void {
-    this.tarjeta.reset({ numero: '', titular: '', vencimiento: '', cvv: '' });
+    this.tarjeta.reset({ numero: '', titular: '', vencimiento: '', cvv: '', correo: (this.f.apoderado.value.email ?? '').trim() });
     this.errorPago.set(null);
     this.modalPago.set(true);
+  }
+
+  /** Antes de reservar solo cambia la elección; con la reserva hecha se guarda también en el servidor (hasta que se pague). */
+  protected elegirPlan(id: PlanPago): void {
+    const i = this.inicio();
+    if (!i) { this.planElegido.set(id); return; }
+    this.error.set(null);
+    this.api.cambiarPlan(i.referencia, i.token, id).subscribe({
+      next: () => this.planElegido.set(id),
+      error: e => this.error.set(this.mensaje(e, 'No se pudo cambiar la forma de pago.'))
+    });
   }
 
   protected cerrarPago(): void {
@@ -902,7 +914,7 @@ export class MatriculaEnLineaComponent implements OnInit {
 
   /** Si la persona recarga la página en medio del trámite, se retoma donde estaba. */
   private retomar(): void {
-    let guardado: { referencia: string; token: string } | null = null;
+    let guardado: { referencia: string; token: string; vencePago?: string | null } | null = null;
     try { guardado = JSON.parse(sessionStorage.getItem(CLAVE) ?? 'null'); } catch { guardado = null; }
     if (!guardado) return;
     this.api.resumen(guardado.referencia, guardado.token).subscribe({
@@ -910,9 +922,9 @@ export class MatriculaEnLineaComponent implements OnInit {
         this.resumen.set(r);
         if (r.estado !== 'INICIADA' || r.descuentoHermano) {
           this.paso.set('listo');
-          if (r.estado === 'INICIADA') this.inicio.set({ referencia: r.referencia, token: guardado!.token, codigo: r.codigo, alumno: r.alumno, grado: r.grado, seccion: r.seccion, turno: r.turno, montoMatricula: r.montoMatricula ?? 0, vencePago: null });
+          if (r.estado === 'INICIADA') this.inicio.set({ referencia: r.referencia, token: guardado!.token, codigo: r.codigo, alumno: r.alumno, grado: r.grado, seccion: r.seccion, turno: r.turno, montoMatricula: r.montoMatricula ?? 0, vencePago: guardado!.vencePago ?? null });
         } else {
-          this.inicio.set({ referencia: r.referencia, token: guardado!.token, codigo: r.codigo, alumno: r.alumno, grado: r.grado, seccion: r.seccion, turno: r.turno, montoMatricula: r.montoMatricula ?? 0, vencePago: null, montoBase: r.montoMatricula ?? 0, descuento: 0 });
+          this.inicio.set({ referencia: r.referencia, token: guardado!.token, codigo: r.codigo, alumno: r.alumno, grado: r.grado, seccion: r.seccion, turno: r.turno, montoMatricula: r.montoMatricula ?? 0, vencePago: guardado!.vencePago ?? null, montoBase: r.montoMatricula ?? 0, descuento: 0 });
           this.paso.set('pago');
         }
       },

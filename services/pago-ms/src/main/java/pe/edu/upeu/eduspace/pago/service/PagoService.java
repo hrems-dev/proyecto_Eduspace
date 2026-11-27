@@ -37,8 +37,13 @@ public class PagoService {
     private final SolicitudDescuentoRepository solicitudesDescuento;
     private final ObjectMapper objectMapper;
 
-    @Transactional
     public PagoResponse registrarPago(RegistrarPagoRequest req, Long usuarioId) {
+        return registrarPago(req, usuarioId, false);
+    }
+
+    /** sinCajaSesion: el administrador cobra en efectivo sin caja abierta (la caja es del cajero). */
+    @Transactional
+    public PagoResponse registrarPago(RegistrarPagoRequest req, Long usuarioId, boolean sinCajaSesion) {
         // 1. Idempotencia: si ya existe la clave, retornar el pago original sin duplicar cobro
         Optional<Pago> pagoExistente = pagoRepository.findByIdempotencyKey(req.getIdempotencyKey());
         if (pagoExistente.isPresent()) {
@@ -48,7 +53,7 @@ public class PagoService {
 
         // 2. Validar caja si es pago presencial
         CajaSesion cajaSesion = null;
-        if (!"ONLINE_SIMULADO".equals(req.getMedio())) {
+        if (!"ONLINE_SIMULADO".equals(req.getMedio()) && !sinCajaSesion) {
             cajaSesion = cajaSesionRepository.findFirstByCajeroUsuarioIdAndEstado(usuarioId, "ABIERTA")
                 .orElseThrow(() -> new BusinessRuleException("Debe tener una caja ABIERTA para registrar cobros presenciales."));
         }

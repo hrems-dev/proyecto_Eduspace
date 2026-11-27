@@ -29,6 +29,7 @@ services:
     image: ghcr.io/kafbat/kafka-ui:v1.5.0
     container_name: eduspace-kafka-ui
     depends_on: [kafka]
+
     ports:
       - "18085:8080"
     environment:

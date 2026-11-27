@@ -17,6 +17,33 @@ el front se agrega después.
 | `tareas-ms` | 8098 | `tareas_db` · 15448 | Andre | Tareas, entregas con archivos en MinIO, calificación (0–20), pendientes, recordatorios. |
 | `notificaciones-ms` | 8099 | `notificaciones_db` · 15449 | Hermes | Consume 15 tópicos y crea notificaciones IN_APP / EMAIL / PUSH. |
 
+### Cómo ejecutar cada servicio
+
+**Requisitos comunes:** Java 21, Docker o Podman, y la infraestructura de `kafka/compose-dev.yml` (Kafka, MinIO, Mailpit).
+Cada servicio necesita su propia base PostgreSQL (`compose-dev.yml` del servicio) y, en modo normal, Config Server (`:18888`) y Eureka (`:18761`). Si no los levantas, usa el modo aislado descrito arriba.
+
+**Preparar (una vez, o después de reiniciar Docker):**
+
+```bash
+docker compose -f kafka/compose-dev.yml up -d
+for s in planificacion-ms alumnos-ms notificaciones-ms matricula-ms asistencia-ms tareas-ms calificaciones-ms pago-ms examenes-ms; do docker compose -f services/$s/compose-dev.yml up -d; done
+```
+
+| Servicio | Ejecutar | Qué necesita para funcionar |
+|---|---|---|
+| `planificacion-ms` | `cd services/planificacion-ms && ./mvnw spring-boot:run` | `planificacion_db` (`:15441`). Lo usa `asistencia-ms` para validar horarios. |
+| `auth-ms` | `cd services/auth-ms && ./mvnw spring-boot:run` | `auth_db` (`:15440`) y las claves JWT. Sin claves el servicio no arranca. Es el emisor de tokens para todos los demás. |
+| `alumnos-ms` | `cd services/alumnos-ms && ./mvnw spring-boot:run` | `alumnos_db` (`:15442`), MinIO (documentos del expediente) y `auth-ms` para validar tokens. |
+| `matricula-ms` | `cd services/matricula-ms && ./mvnw spring-boot:run` | `matricula_db` (`:15443`) y Kafka (eventos de matrícula y pago). |
+| `asistencia-ms` | `cd services/asistencia-ms && ./mvnw spring-boot:run` | `asistencia_db` (`:15444`) y `planificacion-ms` arriba (asignaciones y horario). |
+| `calificaciones-ms` | `cd services/calificaciones-ms && ./mvnw spring-boot:run` | `calificaciones_db` (`:15445`) y Kafka (notas por eventos). |
+| `pago-ms` | `cd services/pago-ms && ./mvnw spring-boot:run` | `pago_db` (`:15446`) y Kafka (pagos idempotentes y avisos). |
+| `examenes-ms` | `cd services/examenes-ms && ./mvnw spring-boot:run` | `examenes_db` (`:15447`) y `auth-ms` para validar tokens. |
+| `tareas-ms` | `cd services/tareas-ms && ./mvnw spring-boot:run` | `tareas_db` (`:15448`) y MinIO (archivos de entregas). |
+| `notificaciones-ms` | `cd services/notificaciones-ms && ./mvnw spring-boot:run` | `notificaciones_db` (`:15449`), Kafka (consume 15 tópicos), Mailpit (correos de prueba) y `alumnos-ms` para resolver destinatarios. |
+
+Verifica que cada servicio esté arriba en Swagger (`http://localhost:<puerto>/swagger-ui.html`) o en Eureka (`http://localhost:18761`).
+
 **Quién hizo qué:** `docs/equipo/` (un documento por persona: Hermes, Andre y Witmer, con sus microservicios explicados).
 
 `docs/` trae los informes del paquete de desarrollo, `docs/05-integracion-y-correcciones.md` (contratos, correcciones y decisiones

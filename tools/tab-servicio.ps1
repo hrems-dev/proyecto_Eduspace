@@ -80,10 +80,25 @@ $env:CORS_ALLOWED_ORIGINS    = "http://localhost:4200,http://127.0.0.1:4200"
 
 # El servicio escribe a un archivo y la pestana solo lo muestra: asi, si se hace clic
 # o se selecciona texto en la terminal, el servicio NO se congela.
+# -NoNewWindow: el proceso Java comparte la consola de la pestana. Al cerrar la pestana
+# Windows envia el evento de cierre a todos los procesos de esa consola, Spring Boot
+# ejecuta su apagado ordenado y se liberan los puertos. (Con -WindowStyle Hidden el Java
+# quedaba en una consola oculta propia: cerrar la pestana no lo detenia.)
 Write-Host "Arrancando $Titulo -> $($jar.Name)  (log: $log)" -ForegroundColor Green
-$proc = Start-Process java -WindowStyle Hidden -PassThru `
+$proc = Start-Process java -NoNewWindow -PassThru `
     -ArgumentList "-Xmx256m","-XX:+UseSerialGC","-XX:TieredStopAtLevel=1","-jar","`"$($jar.FullName)`"" `
     -RedirectStandardOutput $log -RedirectStandardError "$log.err"
-Write-Host "PID $($proc.Id). Ctrl+C cierra solo el visor; para detener: Stop-Process -Id $($proc.Id)" -ForegroundColor DarkGray
+Write-Host "PID $($proc.Id). Cerrar la pestana o Ctrl+C detiene el servicio y libera su puerto." -ForegroundColor DarkGray
 Start-Sleep -Seconds 1
-Get-Content $log -Wait -Tail 50
+try {
+    Get-Content $log -Wait -Tail 50
+} finally {
+    # Red de seguridad: si la pestana o Ctrl+C interrumpen el script, nos aseguramos
+    # de que el Java no siga vivo. Primero le damos unos segundos para un apagado ordenado.
+    if (-not $proc.HasExited) {
+        Write-Host "Deteniendo $Titulo (PID $($proc.Id))..." -ForegroundColor Yellow
+        if (-not $proc.WaitForExit(4000)) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+        }
+    }
+}

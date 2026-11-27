@@ -188,6 +188,7 @@ const INTENTOS_MAX = 12;
                     <div class="field"><label for="pg-tit3">Titular de la cuenta</label><input id="pg-tit3" formControlName="titular" /></div>
                   }
                 }
+                <div class="field full"><label for="pg-mail">Correo para el comprobante</label><input id="pg-mail" type="email" formControlName="correo" autocomplete="email" placeholder="nombre@correo.com" /></div>
               </form>
               <div class="aviso aviso-warn" style="margin-top: 14px">Pasarela de demostración: no se hace ningún cargo real. Tarjeta que termina en 0002 o celular que termina en 00 simulan un rechazo.</div>
               @if (error()) { <div class="aviso aviso-danger" role="alert" style="margin-top: 12px">{{ error() }}</div> }
@@ -277,7 +278,7 @@ export class MatriculaPagoComponent {
   protected readonly resultado = signal<ResultadoPasarela | null>(null);
   protected readonly medioElegido = signal<MedioPasarela>('TARJETA');
   protected readonly form = this.fb.nonNullable.group({
-    tarjetaNumero: [''], vencimiento: [''], cvv: [''], celular: [''], banco: [''], titular: ['']
+    tarjetaNumero: [''], vencimiento: [''], cvv: [''], celular: [''], banco: [''], titular: [''], correo: ['']
   });
 
   constructor() {

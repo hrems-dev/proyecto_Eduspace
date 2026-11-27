@@ -126,6 +126,8 @@ export interface DatosPasarela {
   celular?: string;
   banco?: string;
   titular?: string;
+  /** Correo de quien paga (para el comprobante). */
+  correo?: string;
 }
 
 /** Lo que devuelve la pasarela: aprobado o no, con su número de operación. */

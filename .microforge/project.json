@@ -1,0 +1,262 @@
+{
+  "name": "eduspacePRACTICA",
+  "services": [
+    {
+      "name": "tareas-ms",
+      "dir": "services/tareas-ms",
+      "stack": "springboot",
+      "kind": "service",
+      "port": 8098,
+      "tags": [
+        "Spring Boot",
+        "Kafka",
+        "JPA",
+        "Seguridad",
+        "Feign"
+      ],
+      "detected": false,
+      "picked": true,
+      "options": {},
+      "commands": {
+        "run": "./mvnw spring-boot:run",
+        "build": "./mvnw -q -DskipTests package",
+        "test": "./mvnw test",
+        "docker": "docker build -t tareas-ms .",
+        "db up": "docker compose -f compose-dev.yml up -d"
+      }
+    },
+    {
+      "name": "alumnos-ms",
+      "dir": "services/alumnos-ms",
+      "stack": "springboot",
+      "kind": "service",
+      "port": 8092,
+      "tags": [
+        "Spring Boot",
+        "Kafka",
+        "JPA",
+        "Flyway",
+        "Eureka"
+      ],
+      "detected": false,
+      "picked": true,
+      "options": {},
+      "commands": {
+        "run": "./mvnw spring-boot:run",
+        "build": "./mvnw -q -DskipTests package",
+        "test": "./mvnw test",
+        "docker": "docker build -t alumnos-ms .",
+        "db up": "docker compose -f compose-dev.yml up -d"
+      }
+    },
+    {
+      "name": "asistencia-ms",
+      "dir": "services/asistencia-ms",
+      "stack": "springboot",
+      "kind": "service",
+      "port": 8094,
+      "tags": [
+        "Spring Boot",
+        "Kafka",
+        "JPA",
+        "Flyway",
+        "Seguridad",
+        "Feign",
+        "Cache",
+        "Eureka"
+      ],
+      "detected": false,
+      "picked": true,
+      "options": {},
+      "commands": {
+        "run": "./mvnw spring-boot:run",
+        "build": "./mvnw -q -DskipTests package",
+        "test": "./mvnw test",
+        "docker": "docker build -t asistencia-ms .",
+        "db up": "docker compose -f compose-dev.yml up -d"
+      }
+    },
+    {
+      "name": "auth-ms",
+      "dir": "services/auth-ms",
+      "stack": "springboot",
+      "kind": "service",
+      "port": 8090,
+      "tags": [
+        "Spring Boot",
+        "JPA",
+        "Flyway",
+        "Seguridad",
+        "Eureka"
+      ],
+      "detected": false,
+      "picked": true,
+      "options": {},
+      "commands": {
+        "run": "./mvnw spring-boot:run",
+        "build": "./mvnw -q -DskipTests package",
+        "test": "./mvnw test",
+        "docker": "docker build -t auth-ms .",
+        "db up": "docker compose -f compose-dev.yml up -d"
+      }
+    },
+    {
+      "name": "calificaciones-ms",
+      "dir": "services/calificaciones-ms",
+      "stack": "springboot",
+      "kind": "service",
+      "port": 8095,
+      "tags": [
+        "Spring Boot",
+        "Kafka",
+        "JPA",
+        "Flyway",
+        "Seguridad",
+        "Feign",
+        "Cache",
+        "Eureka"
+      ],
+      "detected": false,
+      "picked": true,
+      "options": {},
+      "commands": {
+        "run": "./mvnw spring-boot:run",
+        "build": "./mvnw -q -DskipTests package",
+        "test": "./mvnw test",
+        "docker": "docker build -t calificaciones-ms .",
+        "db up": "docker compose -f compose-dev.yml up -d"
+      }
+    },
+    {
+      "name": "examenes-ms",
+      "dir": "services/examenes-ms",
+      "stack": "springboot",
+      "kind": "service",
+      "port": 8097,
+      "tags": [
+        "Spring Boot",
+        "Kafka",
+        "JPA",
+        "Flyway",
+        "Seguridad",
+        "Feign",
+        "Cache",
+        "Eureka"
+      ],
+      "detected": false,
+      "picked": true,
+      "options": {},
+      "commands": {
+        "run": "./mvnw spring-boot:run",
+        "build": "./mvnw -q -DskipTests package",
+        "test": "./mvnw test",
+        "docker": "docker build -t examenes-ms .",
+        "db up": "docker compose -f compose-dev.yml up -d"
+      }
+    },
+    {
+      "name": "matricula-ms",
+      "dir": "services/matricula-ms",
+      "stack": "springboot",
+      "kind": "service",
+      "port": 8093,
+      "tags": [
+        "Spring Boot",
+        "Kafka",
+        "JPA",
+        "Flyway",
+        "Seguridad",
+        "Feign",
+        "Cache",
+        "Eureka"
+      ],
+      "detected": false,
+      "picked": true,
+      "options": {},
+      "commands": {
+        "run": "./mvnw spring-boot:run",
+        "build": "./mvnw -q -DskipTests package",
+        "test": "./mvnw test",
+        "docker": "docker build -t matricula-ms .",
+        "db up": "docker compose -f compose-dev.yml up -d"
+      }
+    },
+    {
+      "name": "notificaciones-ms",
+      "dir": "services/notificaciones-ms",
+      "stack": "springboot",
+      "kind": "service",
+      "port": 8099,
+      "tags": [
+        "Spring Boot",
+        "Kafka",
+        "JPA",
+        "Flyway",
+        "Feign",
+        "Mail",
+        "Eureka"
+      ],
+      "detected": false,
+      "picked": true,
+      "options": {},
+      "commands": {
+        "run": "./mvnw spring-boot:run",
+        "build": "./mvnw -q -DskipTests package",
+        "test": "./mvnw test",
+        "docker": "docker build -t notificaciones-ms .",
+        "db up": "docker compose -f compose-dev.yml up -d"
+      }
+    },
+    {
+      "name": "pago-ms",
+      "dir": "services/pago-ms",
+      "stack": "springboot",
+      "kind": "service",
+      "port": 8096,
+      "tags": [
+        "Spring Boot",
+        "Kafka",
+        "JPA",
+        "Flyway",
+        "Seguridad",
+        "Feign",
+        "Cache",
+        "Eureka"
+      ],
+      "detected": false,
+      "picked": true,
+      "options": {},
+      "commands": {
+        "run": "./mvnw spring-boot:run",
+        "build": "./mvnw -q -DskipTests package",
+        "test": "./mvnw test",
+        "docker": "docker build -t pago-ms .",
+        "db up": "docker compose -f compose-dev.yml up -d"
+      }
+    },
+    {
+      "name": "planificacion-ms",
+      "dir": "services/planificacion-ms",
+      "stack": "springboot",
+      "kind": "service",
+      "port": 8091,
+      "tags": [
+        "Spring Boot",
+        "Kafka",
+        "JPA",
+        "Flyway",
+        "Eureka"
+      ],
+      "detected": false,
+      "picked": true,
+      "options": {},
+      "commands": {
+        "run": "./mvnw spring-boot:run",
+        "build": "./mvnw -q -DskipTests package",
+        "test": "./mvnw test",
+        "docker": "docker build -t planificacion-ms .",
+        "db up": "docker compose -f compose-dev.yml up -d"
+      }
+    }
+  ]
+}

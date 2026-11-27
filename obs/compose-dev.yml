@@ -6,7 +6,7 @@ services:
     ports:
       - "19090:9090"
     volumes:
-      - ./prometheus/prometheus-dev.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/prometheus-dev.yml:/etc/prometheus/prometheus.yml:ro,z
       - prometheus_data:/prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
@@ -30,8 +30,8 @@ services:
     container_name: eduspace-promtail
     restart: unless-stopped
     volumes:
-      - ./promtail/promtail-config-dev.yml:/etc/promtail/promtail.yml:ro
-      - ../services:/var/log/eduspace:ro
+      - ./promtail/promtail-config-dev.yml:/etc/promtail/promtail.yml:ro,z
+      - ../services:/var/log/eduspace:ro,z
     command: -config.file=/etc/promtail/promtail.yml
     depends_on:
       - eduspace-loki
@@ -47,11 +47,33 @@ services:
       - GF_SECURITY_ADMIN_PASSWORD=admin
       - GF_USERS_ALLOW_SIGN_UP=false
     volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro,z
       - grafana_data:/var/lib/grafana
     depends_on:
       - eduspace-prometheus
       - eduspace-loki
+
+  # Un solo exporter para las 10 bases (modo multi-target: Prometheus le pasa cada base en ?target=).
+  # pg_up == 0 cuando la base no responde (caída de la base). Sin DSN fijo: las bases van en prometheus-dev.yml.
+  eduspace-pgexp:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: eduspace-pgexp
+    restart: unless-stopped
+    ports:
+      - "19187:9187"
+
+  # Probe de /actuator/health de cada servicio: refleja también la base de datos (503 si está DOWN).
+  eduspace-blackbox:
+    image: quay.io/prometheus/blackbox-exporter:v0.25.0
+    container_name: eduspace-blackbox
+    restart: unless-stopped
+    command: --config.file=/etc/blackbox/blackbox.yml
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro,z
+    ports:
+      - "19115:9115"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
 volumes:
   prometheus_data:

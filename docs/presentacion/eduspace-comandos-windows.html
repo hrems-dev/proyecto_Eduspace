@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EduSpace: comandos para Windows</title>
+<style>
+  :root { --ink:#0F172A; --paper:#F8FAFC; --accent:#B45309; --sky:#38BDF8; --soft:#334155; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #111827; font-family: 'Segoe UI', Arial, sans-serif; }
+  .deck { display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 24px 0; }
+  section.slide {
+    width: min(1920px, 100vw - 32px); aspect-ratio: 16 / 9; padding: clamp(24px, 6.7vw, 128px);
+    background: var(--paper); color: var(--ink); font-size: clamp(14px, 1.67vw, 32px); line-height: 1.35;
+    overflow: hidden; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  section.dark { background: var(--ink); color: var(--paper); }
+  h1 { font-size: 5em; line-height: 1.05; font-weight: 700; margin: 0 0 .4em; }
+  h2 { font-size: 3.6em; line-height: 1.1; font-weight: 700; margin: 0 0 .5em; }
+  h3 { font-size: 2em; font-weight: 600; margin: 0 0 .3em; }
+  .kicker { font-size: .9em; font-weight: 700; letter-spacing: .15em; color: var(--accent); margin: 0 0 .6em; }
+  section.dark .kicker { color: #FCD34D; }
+  .sub { font-size: 1.4em; color: var(--soft); margin: 0; }
+  section.dark .sub { color: #CBD5E1; }
+  ul { margin: 0; padding-left: 1.4em; }
+  li { font-size: 1.15em; margin: 0 0 .5em; }
+  .cmd { background: var(--ink); color: #E2E8F0; font-family: Consolas, 'Courier New', monospace; font-size: .95em; line-height: 1.6; padding: .8em 1em; border-radius: 14px; margin: 0 0 .8em; white-space: pre-wrap; }
+  section.dark .cmd { background: #1E293B; }
+  .cm { color: #94A3B8; }
+  .cards { display: flex; gap: 2%; }
+  .card { flex: 1; background: #E2E8F0; padding: 1.2em; border-radius: 20px; }
+  .card ul { padding-left: 1.2em; }
+  .card li { font-size: 1em; }
+  .big { font-size: 1.6em; font-weight: 700; line-height: 1.3; margin: 0 0 .6em; }
+  .note { font-size: .95em; color: var(--soft); margin: 0; }
+  section.dark .note { color: #CBD5E1; }
+  @media (max-width: 700px) { .cards { flex-direction: column; } }
+</style>
+</head>
+<body>
+<main class="deck">
+
+<section class="slide dark" id="portada">
+  <p class="kicker">EDUSPACE · DEV · WINDOWS</p>
+  <h1>Levantar y administrar los microservicios</h1>
+  <p class="sub">Comandos, para qué sirve cada uno y cómo configurarlos</p>
+</section>
+
+<section class="slide" id="requisitos">
+  <p class="kicker">ANTES DE EMPEZAR</p>
+  <h2>Requisitos</h2>
+  <pre class="cmd">java -version
+docker --version
+python --version
+node --version</pre>
+  <ul>
+    <li>Java 21</li>
+    <li>Docker Desktop abierto</li>
+    <li>Python 3 (solo para los escenarios de prueba)</li>
+    <li>Node.js (solo para el frontend)</li>
+    <li>Unos 9 GB de memoria libre</li>
+  </ul>
+</section>
+
+<section class="slide" id="carpeta">
+  <p class="kicker">PASO 0</p>
+  <h2>Ir a la carpeta del proyecto</h2>
+  <pre class="cmd">cd C:\ruta\eduspacePRACTICA</pre>
+  <p class="big">Todos los comandos se ejecutan desde la raíz del proyecto.</p>
+  <p class="note">Usa PowerShell o el Símbolo del sistema (cmd).</p>
+</section>
+
+<section class="slide" id="kafka">
+  <p class="kicker">PASO 1</p>
+  <h2>Kafka, MinIO y Mailpit</h2>
+  <pre class="cmd">docker compose -f kafka\compose-dev.yml up -d
+docker ps</pre>
+  <ul>
+    <li>Kafka: mensajes entre microservicios (eventos).</li>
+    <li>MinIO: archivos de tareas y documentos.</li>
+    <li>Mailpit: correos de prueba en http://localhost:18025</li>
+    <li>Kafka UI: http://localhost:18085</li>
+  </ul>
+</section>
+
+<section class="slide" id="herramientas">
+  <p class="kicker">PASO 1 · HERRAMIENTAS DE APOYO</p>
+  <h2>Consolas y servicios auxiliares</h2>
+  <div class="cards">
+    <div class="card"><ul>
+      <li>Kafka UI: http://localhost:18085</li>
+      <li>MinIO consola: http://localhost:19001</li>
+      <li>Mailpit (correos): http://localhost:18025</li>
+    </ul></div>
+    <div class="card"><ul>
+      <li>Keycloak: http://localhost:18090 (admin / admin)</li>
+      <li>Eureka: http://localhost:18761</li>
+      <li>Frontend: http://localhost:4200</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="slide" id="bases">
+  <p class="kicker">PASO 2</p>
+  <h2>Base de datos de cada servicio</h2>
+  <pre class="cmd">cd services\alumnos-ms
+docker compose -f compose-dev.yml up -d
+cd ..\..</pre>
+  <div class="cards">
+    <div class="card"><ul>
+      <li>auth 15440</li><li>planificación 15441</li><li>alumnos 15442</li><li>matrícula 15443</li><li>asistencia 15444</li>
+    </ul></div>
+    <div class="card"><ul>
+      <li>calificaciones 15445</li><li>pago 15446</li><li>exámenes 15447</li><li>tareas 15448</li><li>notificaciones 15449</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="slide" id="compilar">
+  <p class="kicker">PASO 3</p>
+  <h2>Compilar (una vez)</h2>
+  <pre class="cmd">cd services\alumnos-ms
+.\mvnw.cmd -q clean package -DskipTests</pre>
+  <p class="big">Genera el .jar en la carpeta target.</p>
+  <p class="note">Repite en cada servicio, y en infra\eduspace-config, infra\eduspace-eureka e infra\eduspace-gateway.</p>
+</section>
+
+<section class="slide" id="config">
+  <p class="kicker">PASO 4</p>
+  <h2>Config Server · puerto 18888</h2>
+  <pre class="cmd">cd infra\eduspace-config
+.\mvnw.cmd spring-boot:run
+
+Invoke-WebRequest -UseBasicParsing http://localhost:18888/actuator/health</pre>
+  <p class="big">Entrega la configuración de todos los servicios.</p>
+  <p class="note">Va primero. Déjalo en su propia ventana.</p>
+</section>
+
+<section class="slide" id="eureka-gateway">
+  <p class="kicker">PASO 5</p>
+  <h2>Eureka y Gateway</h2>
+  <pre class="cmd">cd infra\eduspace-eureka
+.\mvnw.cmd spring-boot:run
+
+cd ..\eduspace-gateway
+.\mvnw.cmd spring-boot:run</pre>
+  <ul>
+    <li>Eureka · 18761: registro donde se anuncian los servicios.</li>
+    <li>Gateway · 18080: la única puerta de entrada desde el frontend.</li>
+  </ul>
+</section>
+
+<section class="slide" id="emisor">
+  <p class="kicker">PASO 6</p>
+  <h2>Emisor de tokens</h2>
+  <pre class="cmd"># Opción A: auth-ms (puerto 8090)
+cd services\auth-ms
+.\mvnw.cmd spring-boot:run
+
+# Opción B: Keycloak (puerto 18090), desde Git Bash o WSL
+bash infra/keycloak/levantar-dev.sh</pre>
+  <p class="note">Si usas auth-ms como emisor, define antes de los servicios: $env:JWK_SET_URI="http://localhost:8090/.well-known/jwks.json"</p>
+</section>
+
+<section class="slide" id="servicios">
+  <p class="kicker">PASO 7</p>
+  <h2>Servicios de negocio</h2>
+  <pre class="cmd">cd services\planificacion-ms
+.\mvnw.cmd spring-boot:run
+
+# Repite para cada servicio cambiando la carpeta</pre>
+  <div class="cards">
+    <div class="card"><ul>
+      <li>planificación 8091</li><li>alumnos 8092</li><li>matrícula 8093</li><li>asistencia 8094</li><li>calificaciones 8095</li>
+    </ul></div>
+    <div class="card"><ul>
+      <li>pago 8096</li><li>exámenes 8097</li><li>tareas 8098</li><li>notificaciones 8099</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="slide" id="automatico">
+  <p class="kicker">ALTERNATIVA</p>
+  <h2>Todo automático</h2>
+  <pre class="cmd">powershell -ExecutionPolicy Bypass -File .\arrancar-terminales.ps1</pre>
+  <p class="big">O doble clic en iniciar-todo.bat</p>
+  <ul>
+    <li>Abre una ventana por servicio y espera a que cada uno responda UP.</li>
+    <li>Requiere haber compilado antes (carpetas target).</li>
+    <li>Frontend: npm --prefix frontend start → http://localhost:4200</li>
+  </ul>
+</section>
+
+<section class="slide" id="verificar">
+  <p class="kicker">VERIFICAR</p>
+  <h2>Comprobar que todo está arriba</h2>
+  <pre class="cmd">start http://localhost:18761
+Invoke-WebRequest -UseBasicParsing http://localhost:8091/actuator/health
+start http://localhost:8091/swagger-ui.html</pre>
+  <p class="big">En Eureka deben aparecer todos los servicios.</p>
+</section>
+
+<section class="slide" id="observabilidad">
+  <p class="kicker">OBSERVABILIDAD</p>
+  <h2>Métricas, logs y paneles</h2>
+  <pre class="cmd">cd obs
+docker compose -f compose-dev.yml up -d
+docker compose -f compose-dev.yml ps</pre>
+  <div class="cards">
+    <div class="card"><ul>
+      <li>Prometheus · 19090 (métricas)</li>
+      <li>Loki · 13100 (logs)</li>
+    </ul></div>
+    <div class="card"><ul>
+      <li>Promtail: lee los logs de services</li>
+      <li>Grafana · 13000 (admin / admin)</li>
+    </ul></div>
+  </div>
+  <p class="note">Requiere al menos un servicio arriba y registrado en Eureka.</p>
+</section>
+
+<section class="slide" id="grafana">
+  <p class="kicker">OBSERVABILIDAD · GRAFANA</p>
+  <h2>Levantar y entrar a Grafana</h2>
+  <pre class="cmd"># Desde la carpeta del proyecto
+cd obs
+docker compose -f compose-dev.yml up -d grafana
+
+# Abrir en el navegador
+start http://localhost:13000</pre>
+  <ul>
+    <li>Usuario: admin · Clave: admin</li>
+    <li>Grafana arranca junto con Prometheus y Loki (depende de ellos).</li>
+    <li>Para ver los contenedores: docker compose -f compose-dev.yml ps</li>
+  </ul>
+</section>
+
+<section class="slide" id="admin-estado">
+  <p class="kicker">ADMINISTRACIÓN</p>
+  <h2>Ver el estado</h2>
+  <pre class="cmd">docker ps --format "table {{.Names}}\t{{.Status}}"
+netstat -ano | findstr :8091</pre>
+  <ul>
+    <li>docker ps muestra las bases, Kafka y MinIO.</li>
+    <li>netstat indica qué proceso usa un puerto.</li>
+  </ul>
+</section>
+
+<section class="slide" id="admin-parar">
+  <p class="kicker">ADMINISTRACIÓN</p>
+  <h2>Parar y arrancar</h2>
+  <pre class="cmd"># Un servicio: Ctrl+C en su ventana
+# Una base de datos:
+docker compose -f services\alumnos-ms\compose-dev.yml stop
+docker compose -f services\alumnos-ms\compose-dev.yml start
+# Kafka, MinIO, Mailpit:
+docker stop e2e-kafka e2e-minio e2e-mailpit</pre>
+</section>
+
+<section class="slide" id="admin-bases">
+  <p class="kicker">ADMINISTRACIÓN</p>
+  <h2>Recrear una base desde cero</h2>
+  <pre class="cmd">docker compose -f services\alumnos-ms\compose-dev.yml down -v
+docker compose -f services\alumnos-ms\compose-dev.yml up -d</pre>
+  <p class="big">Atención: down -v borra los datos de esa base.</p>
+</section>
+
+<section class="slide" id="cfg-env">
+  <p class="kicker">CONFIGURACIÓN</p>
+  <h2>Variables de entorno</h2>
+  <pre class="cmd">copy services\alumnos-ms\.env.example services\alumnos-ms\.env
+notepad services\alumnos-ms\.env</pre>
+  <ul>
+    <li>DB_USER, DB_PASSWORD: credenciales de la base.</li>
+    <li>CONFIG_SERVER_URL: dirección del Config Server.</li>
+    <li>MINIO_*: acceso a los archivos.</li>
+    <li>El .env no se sube a Git.</li>
+  </ul>
+</section>
+
+<section class="slide" id="cfg-repo">
+  <p class="kicker">CONFIGURACIÓN</p>
+  <h2>Archivos de configuración</h2>
+  <pre class="cmd">notepad infra\eduspace-config\config-repo\alumnos-ms-dev.yml</pre>
+  <ul>
+    <li>Un archivo por servicio: &lt;servicio&gt;-dev.yml y &lt;servicio&gt;-prod.yml</li>
+    <li>Contiene el puerto, la base de datos, Kafka y Eureka.</li>
+    <li>Después de cambiarlo, reinicia el servicio.</li>
+  </ul>
+</section>
+
+<section class="slide" id="cfg-seguridad">
+  <p class="kicker">CONFIGURACIÓN</p>
+  <h2>Variables que cambian el comportamiento</h2>
+  <pre class="cmd">$env:SPRING_PROFILES_ACTIVE="dev"
+$env:KAFKA_BOOTSTRAP_SERVERS="localhost:19092"
+$env:JWK_SET_URI="http://localhost:8090/.well-known/jwks.json"</pre>
+  <ul>
+    <li>SPRING_PROFILES_ACTIVE: dev o prod.</li>
+    <li>JWK_SET_URI: quién firma los tokens.</li>
+    <li>SERVICE_TOKEN: obligatorio en PROD para /internal/**.</li>
+  </ul>
+</section>
+
+<section class="slide" id="problemas">
+  <p class="kicker">SOLUCIÓN DE PROBLEMAS</p>
+  <h2>Errores frecuentes</h2>
+  <ul>
+    <li>401 en todas las peticiones: revisa JWK_SET_URI.</li>
+    <li>Puerto ocupado: netstat -ano | findstr :8091, luego taskkill /PID &lt;pid&gt; /F</li>
+    <li>Un servicio no aparece en Eureka: espera 30 segundos.</li>
+    <li>Docker no responde: abre Docker Desktop.</li>
+    <li>Falla Flyway: recrea la base con down -v.</li>
+  </ul>
+</section>
+
+<section class="slide dark" id="cierre">
+  <p class="kicker">ORDEN DE ARRANQUE</p>
+  <h2>Docker → Config → Eureka → Gateway → Emisor → Servicios</h2>
+  <p class="big">Cada paso espera a que el anterior responda UP.</p>
+</section>
+
+</main>
+</body>
+</html>

@@ -16,11 +16,16 @@ scrape_configs:
         labels:
           job: eduspace-services
           __path__: /var/log/eduspace/**/*.log
+    # Dos formatos reales de logback (ver logback-spring.xml de cada servicio):
+    #   Familia A (alumnos, notificaciones, planificacion):  fecha NIVEL [traceId] logger - mensaje
+    #   Familia B (resto de servicios):                      fecha [hilo] [traceId] NIVEL logger - mensaje
+    # Cada etapa solo extrae si la línea coincide, así que ambas pueden ir en cadena.
+    # Solo "level" es etiqueta de Loki: logger y traceId son campos del texto (evita demasiadas series).
     pipeline_stages:
       - regex:
-          expression: '^(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\s+\[(?P<thread>.*?)\]\s+(?P<level>\w+)\s+(?P<logger>.*?)\s+\[(?P<traceId>.*?)\]\s+-\s+(?P<message>.*)$'
+          expression: '^(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\s+(?P<level>[A-Z]+)\s+\[(?P<traceId>[^\]]*)\]\s+(?P<logger>\S+)\s+-\s+(?P<message>.*)$'
+      - regex:
+          expression: '^(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\s+\[(?P<thread>[^\]]*)\]\s+\[(?P<traceId>[^\]]*)\]\s+(?P<level>[A-Z]+)\s+(?P<logger>\S+)\s+-\s+(?P<message>.*)$'
       - labels:
           level:
-          logger:
-          traceId:
 

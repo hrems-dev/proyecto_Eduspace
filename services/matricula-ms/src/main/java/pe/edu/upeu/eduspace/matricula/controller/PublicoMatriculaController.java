@@ -53,6 +53,13 @@ public class PublicoMatriculaController {
         return servicio.pagar(referencia, token, pago.tarjeta());
     }
 
+    @PatchMapping("/{referencia}/plan")
+    @Operation(summary = "Cambia la forma de pago de las pensiones mientras la reserva no está pagada")
+    public java.util.Map<String, String> cambiarPlan(@PathVariable String referencia, @RequestHeader(TOKEN) String token,
+                                                    @Valid @RequestBody PlanRequest solicitud) {
+        return java.util.Map.of("planPago", servicio.cambiarPlan(referencia, token, solicitud.planPago()));
+    }
+
     @PostMapping("/{referencia}/pagar-mercadopago")
     @Operation(summary = "Paga la matrícula en nuestra pantalla con Mercado Pago (tarjeta o Yape) usando el token de MercadoPago.js")
     public MatriculaEnLineaService.PagoMercadoPago pagarMercadoPago(@PathVariable String referencia, @RequestHeader(TOKEN) String token,

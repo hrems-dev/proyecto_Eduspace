@@ -82,7 +82,11 @@ public final class PublicoDtos {
         @NotBlank(message = "Escribe el número de la tarjeta") @Size(max = 25) String numero,
         @NotBlank(message = "Escribe el nombre del titular") @Size(max = 80) String titular,
         @NotBlank(message = "Escribe el vencimiento (MM/AA)") @Size(max = 7) String vencimiento,
-        @NotBlank(message = "Escribe el CVV") @Size(max = 4) String cvv) {}
+        @NotBlank(message = "Escribe el CVV") @Size(max = 4) String cvv,
+        @NotBlank(message = "Escribe el correo para el comprobante") @jakarta.validation.constraints.Email(message = "El correo no es válido") @Size(max = 120) String correo) {}
+
+    /** Cambio de la forma de pago de las pensiones mientras la reserva no está pagada. */
+    public record PlanRequest(@NotBlank(message = "Elige la forma de pago") String planPago) {}
 
     public record PagoRequest(@Valid Tarjeta tarjeta) {}
 

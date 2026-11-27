@@ -86,7 +86,8 @@ export const HUBS: Hub[] = [
       { etiqueta: 'Asistente de matrícula', ruta: '/matricula/asistente', roles: PERSONAL, icono: 'M5 12l5 5L20 7' },
       { etiqueta: 'Matrículas', ruta: '/matriculas', roles: PERSONAL, icono: 'M4 5h16v14H4zM8 9h8M8 13h5' },
       { etiqueta: 'Por aprobar', ruta: '/matriculas/aprobaciones', roles: PERSONAL, icono: 'M9 12l2 2 4-4M21 12a9 9 0 11-18 0 9 9 0 0118 0' },
-      { etiqueta: 'Cupos', ruta: '/matriculas/cupos', roles: PERSONAL, icono: 'M4 6h16M4 12h16M4 18h10' }
+      { etiqueta: 'Cupos', ruta: '/matriculas/cupos', roles: PERSONAL, icono: 'M4 6h16M4 12h16M4 18h10' },
+      { etiqueta: 'Deudas', ruta: '/matriculas/deudas', roles: PERSONAL, icono: 'M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z' }
     ]
   },
   {
@@ -132,6 +133,7 @@ export const HUBS: Hub[] = [
     pestanas: [
       { etiqueta: 'Resumen', ruta: '/finanzas', roles: PERSONAL, icono: 'M3 20h18M6 20v-6M11 20V8M16 20v-9M21 20V4' },
       { etiqueta: 'Cobranza', ruta: '/pagos/cobranza', roles: PERSONAL, icono: 'M12 3v18M16 7H10a3 3 0 000 6h4a3 3 0 010 6H7' },
+      { etiqueta: 'Recibir pago', ruta: '/pagos/cobrar', roles: ADMIN, icono: 'M12 3v18M16 7H10a3 3 0 000 6h4a3 3 0 010 6H7' },
       { etiqueta: 'Morosos y alertas', ruta: '/pagos/morosos', roles: PERSONAL, icono: 'M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z' }
     ]
   },

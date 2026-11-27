@@ -1,3 +1,4 @@
+import { ActivatedRoute } from '@angular/router';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
@@ -113,6 +114,10 @@ export class CajaComponent implements OnInit {
   private readonly alumnosApi = inject(AlumnoService);
   private readonly plan = inject(PlanificacionService);
   private readonly cajero = inject(AuthService).currentUser;
+  private readonly ruta = inject(ActivatedRoute);
+  /** true en /pagos/cobrar (admin): solo el formulario de cobro. En /caja (cajero) el cobro ya no está aquí. */
+  protected readonly soloCobro = this.ruta.snapshot.data['modo'] === 'cobro';
+  private abiertoDesdeUrl = false;
 
   // --- el alumno ---
   protected readonly alumno = signal<AlumnoResumen | null>(null);
@@ -198,7 +203,7 @@ export class CajaComponent implements OnInit {
 
   /** El servidor pide una caja abierta para recibir efectivo: se abre sola (con S/ 0) la primera vez, sin que la persona tenga que saberlo. */
   private asegurarCaja(): Observable<void> {
-    if (this.cajaLista) return of(undefined);
+    if (this.cajaLista || this.soloCobro) return of(undefined);
     return this.api.cajaActual().pipe(
       catchError((e: HttpErrorResponse) => (e.status === 404 ? this.api.abrirCaja(0) : throwError(() => e))),
       tap(() => (this.cajaLista = true)),
@@ -380,7 +385,23 @@ export class CajaComponent implements OnInit {
 
   // ---------- Matrículas por pagar ----------
   private cargarMatriculasPorPagar(): void {
-    this.api.matriculasPorPagar().subscribe({ next: l => this.matriculasPorPagar.set(l), error: () => this.matriculasPorPagar.set([]) });
+    this.api.matriculasPorPagar().subscribe({
+      next: l => {
+        this.matriculasPorPagar.set(l);
+        this.abrirMatriculaDesdeUrl(l);
+      },
+      error: () => this.matriculasPorPagar.set([])
+    });
+  }
+
+  /** Desde Deudas (/pagos/cobrar?matriculaId=X): abre directamente el cobro de esa matrícula, una sola vez. */
+  private abrirMatriculaDesdeUrl(lista: MatriculaPorPagar[]): void {
+    const id = Number(this.ruta.snapshot.queryParamMap.get('matriculaId'));
+    if (!this.soloCobro || !id || this.abiertoDesdeUrl) return;
+    const m = lista.find(x => x.matriculaId === id);
+    if (!m) return;
+    this.abiertoDesdeUrl = true;
+    this.cobrarMatricula(m);
   }
 
   /** Desde la lista de matrículas por pagar: se abre la cuenta del alumno para cobrarle (la matrícula entra en sus cuotas pendientes). */

@@ -20,6 +20,7 @@ export const ETIQUETA_MEDIO: Record<string, string> = {
  * pasarela (el servidor), que vuelve a validar todo.
  */
 export function faltaEnDatos(d: DatosPasarela): string | null {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((d.correo ?? '').trim())) return 'Escribe un correo válido para el comprobante.';
   switch (d.medio) {
     case 'TARJETA':
       if (!/^\d{13,19}$/.test((d.tarjetaNumero ?? '').replace(/[\s-]/g, ''))) return 'Escribe el número de la tarjeta.';
@@ -36,9 +37,10 @@ export function faltaEnDatos(d: DatosPasarela): string | null {
 
 /** Solo los datos del medio elegido (no se envía nada de los otros). */
 export function datosDelMedio(d: DatosPasarela): DatosPasarela {
+  const correo = (d.correo ?? '').trim();
   switch (d.medio) {
-    case 'TARJETA': return { medio: d.medio, tarjetaNumero: d.tarjetaNumero, vencimiento: d.vencimiento, cvv: d.cvv, titular: d.titular };
-    case 'YAPE_PLIN': return { medio: d.medio, celular: d.celular, titular: d.titular };
-    default: return { medio: d.medio, banco: d.banco, titular: d.titular };
+    case 'TARJETA': return { medio: d.medio, tarjetaNumero: d.tarjetaNumero, vencimiento: d.vencimiento, cvv: d.cvv, titular: d.titular, correo };
+    case 'YAPE_PLIN': return { medio: d.medio, celular: d.celular, titular: d.titular, correo };
+    default: return { medio: d.medio, banco: d.banco, titular: d.titular, correo };
   }
 }
