@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pruebas paso a paso · examen V4</title>
+<style>
+body{font:16px/1.6 system-ui,Segoe UI,Roboto,sans-serif;margin:0;padding:24px;max-width:1100px;color:#1d1d1d;background:#fafafa}
+h1{margin-top:0} h2{border-bottom:2px solid #1d1d1d;padding-bottom:4px;margin-top:40px}
+pre{background:#111;color:#eee;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;line-height:1.5}
+code{background:#eee;padding:1px 4px;border-radius:4px}
+table{border-collapse:collapse;width:100%} th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f0f0f0}
+.eval{color:#8c1d18;font-weight:bold} .no{color:#555}
+.nota{border-left:4px solid #2a6fb0;background:#eef5fb;padding:10px 14px;margin:12px 0}
+.aviso{border-left:4px solid #b06a00;background:#fdf5e8;padding:10px 14px;margin:12px 0}
+figure{margin:14px 0;border:1px solid #ccc;background:#fff;padding:8px;border-radius:8px}
+figure img{max-width:100%;display:block}
+figcaption{font-size:13px;color:#555;margin-top:6px}
+</style></head><body>
+<h1>Pruebas paso a paso (servicio de prueba <code>pruebaeval</code>)</h1>
+<p>Estas son las pruebas que hice para verificar que el script y la infraestructura funcionan. Se hicieron sobre un servicio de prueba con el nombre <code>pruebaeval</code>. Al final se borró todo: la base, el topic, la carpeta del servicio y los archivos del Gateway.</p>
+
+<div class="nota"><b>¿Son parte de la evaluación?</b> Solo algunas. La tabla de abajo lo separa.</div>
+
+<h2>0. ¿Qué pide el docente y qué es solo para mí?</h2>
+<table>
+<tr><th>Prueba</th><th>¿Parte de la evaluación?</th><th>Dónde se muestra</th></tr>
+<tr><td>Contenedores de PostgreSQL y de la infraestructura (<code>podman ps</code>)</td><td class="eval">Sí (Pregunta 1, Tabla 4)</td><td>Terminal</td></tr>
+<tr><td>Archivo <code>&lt;tunombre&gt;-notificacion-ms-dev.yml</code> en el Config Server</td><td class="eval">Sí (Pregunta 1)</td><td>Editor, con el archivo abierto</td></tr>
+<tr><td>Servicio registrado en Eureka como UP</td><td class="eval">Sí (Pregunta 1, Arranque UP)</td><td>Navegador: panel de Eureka</td></tr>
+<tr><td>GET por el Gateway (puerto 18080) sin token, responde 200</td><td class="eval">Sí (Pregunta 1, Ruta Gateway)</td><td>Terminal (<code>curl</code>)</td></tr>
+<tr><td>Kafka UI: grupo <code>&lt;tunombre&gt;-notificacion-ms</code> en Stable, topic <code>notificacion-eventos</code> y mensaje <code>notificacion.solicitada</code></td><td class="eval">Sí (Pregunta 2)</td><td>Navegador: Kafka UI</td></tr>
+<tr><td>POST válido (202), caso feliz (ENVIADA) y tabla <code>notificaciones</code></td><td class="eval">Sí (Pregunta 3)</td><td>Terminal y psql</td></tr>
+<tr><td>Idempotencia: el mismo mensaje dos veces deja una sola fila</td><td class="eval">Sí (Pregunta 3)</td><td>Kafka UI (Produce message) y psql</td></tr>
+<tr><td>Compensación: INVALIDO deja CANCELADA y publica <code>notificacion.fallida</code></td><td class="eval">Sí (Pregunta 3)</td><td>Terminal, psql y Kafka UI</td></tr>
+<tr><td>Prometheus: target UP</td><td class="eval">Sí (Pregunta 4)</td><td>Navegador: Prometheus Targets</td></tr>
+<tr><td>Grafana: panel con <code>max(up{...}) or vector(0)</code>, ACTIVO verde / CAÍDO rojo, al apagar y encender</td><td class="eval">Sí (Pregunta 4)</td><td>Navegador: Grafana</td></tr>
+<tr><td>Consulta de Kafka por consola (<code>kafka-console-consumer</code>, <code>kafka-consumer-groups</code>)</td><td class="no">No: solo lo usé para comprobar</td><td>Terminal</td></tr>
+<tr><td>Pantalla Explore de Grafana</td><td class="no">No: solo lo usé para comprobar la consulta</td><td>Navegador</td></tr>
+<tr><td>Consultas a la API de Eureka y de Prometheus con <code>curl</code></td><td class="no">No: comprobación interna</td><td>Terminal</td></tr>
+<tr><td>Borrar el servicio, la base y el topic de prueba</td><td class="no">No: limpieza</td><td>Terminal</td></tr>
+</table>
+
+<h2>1. Infraestructura</h2>
+<pre><code>podman ps --format "{{.Names}}  {{.Status}}"</code></pre>
+<p><b>Resultado esperado:</b> contenedores de Kafka, Kafka UI, Prometheus, Grafana, Loki, Promtail y la base del servicio, todos en Up.</p>
+
+<h2>2. Servicio arriba y registrado en Eureka</h2>
+<pre><code>cd services/&lt;tunombre&gt;-notificacion-ms
+./mvnw spring-boot:run
+# En otra terminal:
+curl -s http://localhost:8088/actuator/health</code></pre>
+<p><b>Resultado esperado:</b> <code>{"status":"UP"}</code>. En Eureka el servicio aparece como UP.</p>
+<figure><img src="capturas/eureka-registro.jpg" alt="Eureka con los servicios registrados"><figcaption>Captura de Eureka. Muestra los servicios UP registrados. En la prueba aparecía también <code>PRUEBAEVAL-NOTIFICACION-MS</code> como UP.</figcaption></figure>
+
+<h2>3. Ruta del Gateway</h2>
+<pre><code>curl -i http://localhost:18080/api/v1/notificaciones</code></pre>
+<p><b>Resultado esperado:</b> <code>HTTP/1.1 200 OK</code> sin token. Si responde 401, falta el permitAll del GET.</p>
+
+<h2>4. Topic y grupo de consumidores</h2>
+<pre><code>podman exec eduspace-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic notificacion-eventos --partitions 1 --replication-factor 1</code></pre>
+<p>En Kafka UI (<code>http://localhost:18085</code>) abre el cluster <b>eduspace-dev</b>, Consumers, y busca <code>&lt;tunombre&gt;-notificacion-ms</code>: debe estar <b>Stable</b>.</p>
+
+<h2>5. POST válido: 202 y caso feliz</h2>
+<pre><code>curl -i -X POST http://localhost:8088/api/v1/notificaciones -H "Content-Type: application/json" -d '{"referencia":"NOT-001","destinatario":"ana@correo.com","canal":"EMAIL","mensaje":"Tu pedido salió"}'
+# espera 2 segundos
+podman exec -it &lt;tunombre&gt;-postgres-notificacion-dev psql -U pagatu -d pagatu_notificacion_db -c "SELECT referencia, destinatario, estado FROM notificaciones ORDER BY id;"</code></pre>
+<p><b>Resultado esperado:</b> <code>HTTP/1.1 202</code> y en la tabla NOT-001 en <b>ENVIADA</b>. En el log del servicio: <code>Referencia NOT-001 queda en ENVIADA</code>.</p>
+
+<h2>6. Compensación: destinatario INVALIDO</h2>
+<pre><code>curl -i -X POST http://localhost:8088/api/v1/notificaciones -H "Content-Type: application/json" -d '{"referencia":"NOT-002","destinatario":"INVALIDO","canal":"EMAIL","mensaje":"Tu pedido salió"}'</code></pre>
+<p><b>Resultado esperado:</b> 202, NOT-002 en <b>CANCELADA</b> y en Kafka UI el mensaje <code>notificacion.fallida</code>.</p>
+
+<h2>7. Idempotencia</h2>
+<p>En Kafka UI, topic <code>notificacion-eventos</code>, botón <b>Produce Message</b>: Key <code>NOT-001</code> y Value el mismo JSON de solicitud.</p>
+<pre><code>podman exec -it &lt;tunombre&gt;-postgres-notificacion-dev psql -U pagatu -d pagatu_notificacion_db -c "SELECT referencia, COUNT(*) FROM notificaciones GROUP BY referencia;"</code></pre>
+<p><b>Resultado esperado:</b> NOT-001 con COUNT = 1. En el log: <code>Referencia NOT-001 ya existe, se omite</code>.</p>
+<div class="aviso">Si produces desde la consola en lugar de Kafka UI, usa <code>podman exec -i</code>. Sin <code>-i</code>, el mensaje no llega al contenedor.</div>
+
+<h2>8. Prometheus: target UP</h2>
+<p>Abre <code>http://localhost:19090/targets</code> y busca <code>eduspace-services</code>. Tu servicio debe aparecer UP.</p>
+<figure><img src="capturas/prometheus-targets.jpg" alt="Prometheus Targets"><figcaption>Captura de Prometheus Targets. Los targets de los servicios aparecen en UP (en el grupo eduspace-health, que es el de los health checks).</figcaption></figure>
+
+<h2>9. Grafana: ACTIVO, CAÍDO y ACTIVO</h2>
+<p>Crea un panel Stat con la fuente Prometheus y la consulta:</p>
+<pre><code>max(up{application=~"(?i)&lt;tunombre&gt;-notificacion-ms"}) or vector(0)</code></pre>
+<p>Value mappings: <code>1</code> = ACTIVO (verde), <code>0</code> = CAÍDO (rojo). Usa el rango <i>Last 5 minutes</i>.</p>
+<ol>
+<li>Con el servicio arriba: <b>ACTIVO</b>.</li>
+<li>Apaga el servicio (Ctrl+C): en hasta 2 minutos pasa a <b>CAÍDO</b>.</li>
+<li>Vuelve a arrancarlo: vuelve a <b>ACTIVO</b>.</li>
+</ol>
+<figure><img src="capturas/grafana-estado-servicios.jpg" alt="Grafana dashboard de estado"><figcaption>Captura del dashboard de Grafana. Muestra la lista de servicios con su estado UP o DOWN. En la prueba, planificacion-ms y el Gateway estaban UP y el resto DOWN.</figcaption></figure>
+
+<h2>10. Limpieza (solo en la prueba, no en la evaluación)</h2>
+<p>En la prueba se detuvo el servicio, se borró la base con <code>podman compose down -v</code>, se borró el topic, la carpeta del servicio y el archivo del Config Server, y se restauró el Gateway desde git.</p>
+</body></html>
